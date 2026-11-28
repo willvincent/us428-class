@@ -26,7 +26,7 @@ launchctl bootout system/com.github.us428.boot 2>/dev/null || true
 mkdir -p "$DEST"
 install -m 755 build/us428-boot "$DEST/"
 codesign --force --sign - "$DEST/us428-boot"
-install -m 644 out/us428fw-class.ihx firmware/us428.prepad firmware/us428.rbt "$DEST/"
+install -m 644 out/us428fw-class.ihx firmware/us428fw.ihx firmware/us428.prepad firmware/us428.rbt "$DEST/"
 install -m 644 -o root -g wheel launchd/com.github.us428.boot.plist "$PLIST"
 launchctl bootstrap system "$PLIST"
 

@@ -16,10 +16,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ORIG = os.path.join(HERE, 'us428fw.ihx')
 
 # regions the original firmware never executes or uses (docs/FIRMWARE_MAP.md)
-FREE = [(0x0A99, 0x0AC8), (0x0B14, 0x0B43), (0x0BBC, 0x0BD6), (0x07F5, 0x0A4B), (0x1447, 0x14EF), (0x1909, 0x192E), (0x0C9E, 0x0D05), (0x0D3C, 0x0D73),
+FREE = [(0x0D85, 0x0E69), (0x0A99, 0x0AC8), (0x0B14, 0x0B43), (0x0BBC, 0x0BD6), (0x07F5, 0x0A4B), (0x1447, 0x14EF), (0x1909, 0x192E), (0x0C9E, 0x0D05), (0x0D3C, 0x0D73),
         (0x00ED, 0x0272), (0x0530, 0x07F4), (0x12CD, 0x139B), (0x1758, 0x17A6), (0x17F4, 0x1834),
         (0x1AD4, 0x1B3F), (0x0046, 0x007F), (0x0003, 0x0022), (0x0026, 0x0032),
-        (0x1975, 0x198F), (0x19D3, 0x19EE), (0x19F8, 0x19FF)]
+        (0x1975, 0x198F), (0x19D3, 0x19FF)]
 NEW_XDATA = (0x1AC2, 0x1AD3)
 
 # patch sites: address -> original bytes that must be there
@@ -34,6 +34,7 @@ SITES = {
     0x0510: bytes.fromhex('1207f5'),
     0x1268: bytes.fromhex('ebd394015034'),
     0x0518: bytes.fromhex('e54bd3'),
+    0x0080: bytes.fromhex('785d7c007d007bff7a1979ef7e007f09120e41'),
     0x0A97: bytes.fromhex('7030'),
     0x0B12: bytes.fromhex('7030'),
     0x0BB9: bytes.fromhex('b4011b'),
@@ -113,41 +114,61 @@ def main():
         return h, v, open(os.path.join(tmp, 'us428class.lst')).read()
 
     # pass 1: measure each block at a scratch address
-    scratch = dict((n, 0x8000 + i * 0x400) for i, (n, _) in enumerate(blocks))
+    scratch = dict((n, 0x6000 + i * 0x200) for i, (n, _) in enumerate(blocks))
     _, v1, _ = assemble(scratch)
     sizes = {}
     for n, _ in blocks:
         a0 = scratch[n]
-        sizes[n] = max((a - a0 + 1 for a in range(a0, a0 + 0x400) if v1[a]), default=0)
+        sizes[n] = max((a - a0 + 1 for a in range(a0, a0 + 0x200) if v1[a]), default=0)
     # space taken by fixed code inside free regions (e.g. cfg_class at 0x00ED)
     taken = bytearray(0x10000)
-    for a in range(0x0000, 0x8000):
+    for a in range(0x0000, 0x6000):
         if v1[a]: taken[a] = 1
     # pack, largest first, first fit
     merged = []
     for s, e in sorted(FREE):
         if merged and s == merged[-1][1] + 1: merged[-1][1] = e
         else: merged.append([s, e])
-    holes = []
+    base_holes = []
     for s, e in merged:
         a = s
         while a <= e:
             if taken[a]: a += 1; continue
             h0 = a
             while a <= e and not taken[a]: a += 1
-            holes.append([h0, a - 1])
-    origins = {}
-    for n in sorted(sizes, key=lambda k: -sizes[k]):
-        fit = [h for h in holes if h[1] - h[0] + 1 >= sizes[n]]
-        if fit:                       # best fit: the smallest hole that takes it
-            h = min(fit, key=lambda h: h[1] - h[0])
+            base_holes.append((h0, a - 1))
+
+    def pack(order):
+        holes = [list(h) for h in base_holes]
+        origins = {}
+        for n in order:
+            fit = [h for h in holes if h[1] - h[0] + 1 >= sizes[n]]
+            if not fit: return None, holes, n
+            h = min(fit, key=lambda h: h[1] - h[0])     # best fit
             origins[n] = h[0]; h[0] += sizes[n]
-        else:
-            sys.exit('no room for block %s (%d bytes); holes left: %s' % (
-                n, sizes[n], ', '.join('%04X+%d' % (h[0], h[1] - h[0] + 1) for h in holes if h[1] >= h[0])))
+        return origins, holes, None
+
+    # largest first, then deterministic randomised orders until everything fits
+    import random
+    rng = random.Random(428)
+    order = sorted(sizes, key=lambda k: (-sizes[k], k))
+    best = None
+    for attempt in range(3000):
+        o, h, failed = pack(order)
+        if o:
+            big = max(e - s + 1 for s, e in h)
+            if best is None or big > best[0]: best = (big, o, h)
+        order = sorted(sizes, key=lambda k: (-sizes[k] * rng.uniform(0.6, 1.4), k))
+    if best is None:
+        print('free total:', sum(max(0, h[1] - h[0] + 1) for h in base_holes), 'needed:', sum(sizes.values()))
+        sys.exit('blocks do not fit (last failure: %s, %d bytes)' % (failed, sizes[failed]))
+    _, origins, holes = best
+    attempt = 0
+    if attempt: print('  (packing found on attempt %d)' % (attempt + 1))
     for n in sorted(origins, key=origins.get):
         print('  %-14s %3d bytes at %04X' % (n, sizes[n], origins[n]))
     print('  free left:', sum(max(0, h[1] - h[0] + 1) for h in holes), 'bytes')
+    print('  holes:', ', '.join('%04X+%d' % (h[0], h[1] - h[0] + 1) for h in holes if h[1] >= h[0]))
     new, nvalid, lst = assemble(origins)
     os.makedirs(os.path.join(HERE, '..', 'out'), exist_ok=True)
     open(os.path.join(HERE, '..', 'out', 'us428fw-class.lst'), 'w').write(lst)

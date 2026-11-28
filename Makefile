@@ -17,14 +17,14 @@ LIBUSB_LIBS := $(LIBUSB_A) -framework IOKit -framework CoreFoundation -framework
 endif
 endif
 
-LOADER_SRC := loader/us428-boot.c loader/usb_boot.c loader/platform.c
-FW_FILES   := out/us428fw-class.ihx firmware/us428.prepad firmware/us428.rbt
+LOADER_SRC := loader/us428-boot.c loader/usb_boot.c loader/platform.c loader/hwtest.c
+FW_FILES   := out/us428fw-class.ihx firmware/us428fw.ihx firmware/us428.prepad firmware/us428.rbt
 
 all: build/us428-boot build/.firmware
 
-build/us428-boot: $(LOADER_SRC) loader/usb_boot.h loader/platform.h
+build/us428-boot: $(LOADER_SRC) loader/usb_boot.h loader/platform.h loader/hwtest.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) $(LIBUSB_CFLAGS) -o $@ $(LOADER_SRC) $(LIBUSB_LIBS)
+	$(CC) $(CFLAGS) $(LIBUSB_CFLAGS) -o $@ $(LOADER_SRC) $(LIBUSB_LIBS) -lm
 
 # stage the firmware next to the loader so it can run from build/ for testing
 build/.firmware: $(FW_FILES)
@@ -34,6 +34,10 @@ build/.firmware: $(FW_FILES)
 
 firmware:
 	cd firmware && python3 build.py
+
+# path B (experimental): boot EEPROM image for a 24LC256, see docs/PATH_B.md
+eeprom: out/us428fw-class.ihx firmware/us428.rbt
+	python3 tools/mkeeprom.py out/us428fw-class.ihx firmware/us428.rbt out/us428-eeprom.bin
 
 test:
 	python3 sim/test_firmware.py
@@ -48,4 +52,4 @@ uninstall:
 clean:
 	rm -rf build
 
-.PHONY: all firmware test install uninstall clean
+.PHONY: all firmware eeprom test install uninstall clean

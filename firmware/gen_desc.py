@@ -82,12 +82,14 @@ def class_config():
         jacks += [9, 0x24, 3, 2, xo, 1, ei, 1, 0]       # external OUT (MIDI OUT socket) <- emb IN
         emb_in.append(ei); emb_out.append(eo)
         jid += 4
-    # the surface has no MIDI sockets: just the two embedded jacks, generated
-    # and consumed by the firmware itself
-    ei, eo = jid, jid + 1
-    jacks += [6, 0x24, 2, 1, ei, STR_SURFACE]
-    jacks += [9, 0x24, 3, 1, eo, 1, ei, 1, STR_SURFACE]
-    emb_in.append(ei); emb_out.append(eo)
+    # the surface (Mackie Control) and the knobs (plain CCs for MIDI learn)
+    # have no MIDI sockets: just embedded jacks, handled by the firmware itself
+    for name in (STR_SURFACE, STR_KNOBS):
+        ei, eo = jid, jid + 1
+        jacks += [6, 0x24, 2, 1, ei, name]
+        jacks += [9, 0x24, 3, 1, eo, 1, ei, 1, name]
+        emb_in.append(ei); emb_out.append(eo)
+        jid += 2
     eps = [9, 5, 0x06, 0x02, *w(64), 0, 0, 0, 4 + len(emb_in), 0x25, 1, len(emb_in)] + emb_in
     eps += [9, 5, 0x86, 0x02, *w(64), 0, 0, 0, 4 + len(emb_out), 0x25, 1, len(emb_out)] + emb_out
     ms_total = 7 + len(jacks) + len(eps)
@@ -95,8 +97,8 @@ def class_config():
     body += [7, 0x24, 1, *w(0x0100), *w(ms_total)] + jacks + eps
     return config(body, 5)
 
-STR_MIDI_A, STR_MIDI_B, STR_SURFACE = 3, 4, 5
-STRINGS = ['TASCAM', 'US-428', 'MIDI A', 'MIDI B', 'Control Surface']   # indices 1..5
+STR_MIDI_A, STR_MIDI_B, STR_SURFACE, STR_KNOBS = 3, 4, 5, 6
+STRINGS = ['TASCAM', 'US-428', 'MIDI A', 'MIDI B', 'Control Surface', 'Knobs']   # indices 1..6
 
 def string(s):
     b = s.encode('utf-16-le')

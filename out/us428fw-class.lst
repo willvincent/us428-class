@@ -22,7 +22,7 @@
                    ;   0x0A70  SOF frame-count read -> sof_hook (+ feedback end
                    ;   0x1441  main loop's TD_Poll call -> my_poll
                    
-0000:              .equ FW_VERSION, 0x02
+0000:              .equ FW_VERSION, 0x03
                    
                    ; EZ-USB registers
 0000:              .equ SETUPDAT, 0x7FE8
@@ -81,11 +81,13 @@
 0000:              .equ S_LED,    0x1657    ; 7: LED latches (FPGA 0x2019..0x20
 0000:              .equ S_MUTE,   0x165E    ; DAW mute state, bit per channel
 0000:              .equ S_SOLO,   0x165F    ; DAW solo state
-0000:              .equ S_FLAGS,  0x1660    ; bit0: MUTE row shows solo; bit7: 
+0000:              .equ S_FLAGS,  0x1660    ; bit0: MUTE row shows solo; bit1: 
 0000:              .equ S_SEL,    0x1661    ; last SELECT pressed (0-7): PAN kn
 0000:              .equ S_PICK,   0x1662    ; bit per fader: fader has "picked 
 0000:              .equ S_TICK,   0x1663    ; +1 every 16 ms (sof_hook)
-0000:              .equ S_END,    0x1664
+0000:              .equ S_MLEV,   0x1664    ; 4: INPUT MONITOR level for inputs
+0000:              .equ S_MMUTE,  0x1668    ; INPUT MONITOR mutes, bit per inpu
+0000:              .equ S_END,    0x1669
                    
                    ; new XDATA variables in the free 0x1AC2..0x1AD3 area
 0000:              .equ X_ALT,    0x1AC2    ; 6 bytes: alt setting per interfac
@@ -108,9 +110,9 @@
 12D6: 54 60                 anl a,#0x60
 12D8: 60 1B                 jz std
 12DA: B4 20 03              cjne a,#0x20,su_v
-12DD: 02 09 02              ljmp cls
+12DD: 02 09 CF              ljmp cls
 12E0: B4 40 03     su_v:    cjne a,#0x40,stall
-12E3: 02 0A 99              ljmp vnd
+12E3: 02 19 D3              ljmp vnd
 12E6: 90 7F B4     stall:   mov dptr,#EP0CS
 12E9: E0                    movx a,@dptr
 12EA: 44 01                 orl a,#0x01
@@ -123,13 +125,13 @@
                    
 12F5: ED           std:     mov a,r5
 12F6: 70 03                 jnz std1
-12F8: 02 07 61              ljmp gstat
+12F8: 02 0D 85              ljmp gstat
 12FB: B4 01 03     std1:    cjne a,#1,std3
-12FE: 02 07 8D              ljmp clrf
+12FE: 02 0D B1              ljmp clrf
 1301: B4 03 03     std3:    cjne a,#3,std6
-1304: 02 07 C1              ljmp setf
+1304: 02 0D E5              ljmp setf
 1307: B4 06 03     std6:    cjne a,#6,std8
-130A: 02 06 5F              ljmp gdesc
+130A: 02 14 47              ljmp gdesc
 130D: B4 08 04     std8:    cjne a,#8,std9
 1310: E5 45                 mov a,V_CFG
 1312: 80 2D                 sjmp send1
@@ -197,451 +199,462 @@
 137F: 22                    ret
                    
                    
-0761:                       .org 0x0761
+0D85:                       .org 0x0D85
                    ; block setup_status
-0761: EE           gstat:   mov a,r6
-0762: 54 1F                 anl a,#0x1F
-0764: 60 10                 jz gs_dev
-0766: B4 02 0A              cjne a,#2,gs_z
-0769: 12 13 60              lcall epcs
-076C: 40 05                 jc gs_z
-076E: E0                    movx a,@dptr
-076F: 54 01                 anl a,#0x01
-0771: 80 0E                 sjmp gs_s
-0773: E4           gs_z:    clr a
-0774: 80 0B                 sjmp gs_s
-0776: E4           gs_dev:  clr a
-0777: 30 02 02              jnb B_SELF,gs_d1
-077A: 44 01                 orl a,#1
-077C: 30 00 02     gs_d1:   jnb B_RWU,gs_s
-077F: 44 02                 orl a,#2
-0781: 90 7F 00     gs_s:    mov dptr,#IN0BUF
-0784: F0                    movx @dptr,a
-0785: A3                    inc dptr
-0786: E4                    clr a
-0787: F0                    movx @dptr,a
-0788: 74 02                 mov a,#2
-078A: 02 13 47              ljmp sendn
+0D85: EE           gstat:   mov a,r6
+0D86: 54 1F                 anl a,#0x1F
+0D88: 60 10                 jz gs_dev
+0D8A: B4 02 0A              cjne a,#2,gs_z
+0D8D: 12 13 60              lcall epcs
+0D90: 40 05                 jc gs_z
+0D92: E0                    movx a,@dptr
+0D93: 54 01                 anl a,#0x01
+0D95: 80 0E                 sjmp gs_s
+0D97: E4           gs_z:    clr a
+0D98: 80 0B                 sjmp gs_s
+0D9A: E4           gs_dev:  clr a
+0D9B: 30 02 02              jnb B_SELF,gs_d1
+0D9E: 44 01                 orl a,#1
+0DA0: 30 00 02     gs_d1:   jnb B_RWU,gs_s
+0DA3: 44 02                 orl a,#2
+0DA5: 90 7F 00     gs_s:    mov dptr,#IN0BUF
+0DA8: F0                    movx @dptr,a
+0DA9: A3                    inc dptr
+0DAA: E4                    clr a
+0DAB: F0                    movx @dptr,a
+0DAC: 74 02                 mov a,#2
+0DAE: 02 13 47              ljmp sendn
                    
-078D: EE           clrf:    mov a,r6
-078E: 54 1F                 anl a,#0x1F
-0790: 60 20                 jz cf_dev
-0792: B4 02 1A              cjne a,#2,cf_end
-0795: 12 13 60              lcall epcs
-0798: 40 15                 jc cf_end
-079A: E4                    clr a
-079B: F0                    movx @dptr,a            ; clear STALL
-079C: EF                    mov a,r7                ; reset the data toggle: TO
-079D: 54 80                 anl a,#0x80
-079F: 03                    rr a
-07A0: 03                    rr a
-07A1: 03                    rr a
-07A2: FC                    mov r4,a
-07A3: EF                    mov a,r7
-07A4: 54 07                 anl a,#0x07
-07A6: 4C                    orl a,r4
-07A7: 90 7F D7              mov dptr,#TOGCTL
-07AA: F0                    movx @dptr,a
-07AB: E0                    movx a,@dptr
-07AC: 44 20                 orl a,#0x20
-07AE: F0                    movx @dptr,a
-07AF: 02 12 ED     cf_end:  ljmp hsnak
-07B2: 90 7F EA     cf_dev:  mov dptr,#SETUPDAT+2
-07B5: E0                    movx a,@dptr
-07B6: B4 01 05              cjne a,#1,cf_st
-07B9: C2 00                 clr B_RWU
-07BB: 02 12 ED              ljmp hsnak
-07BE: 02 12 E6     cf_st:   ljmp stall
+0DB1: EE           clrf:    mov a,r6
+0DB2: 54 1F                 anl a,#0x1F
+0DB4: 60 20                 jz cf_dev
+0DB6: B4 02 1A              cjne a,#2,cf_end
+0DB9: 12 13 60              lcall epcs
+0DBC: 40 15                 jc cf_end
+0DBE: E4                    clr a
+0DBF: F0                    movx @dptr,a            ; clear STALL
+0DC0: EF                    mov a,r7                ; reset the data toggle: TO
+0DC1: 54 80                 anl a,#0x80
+0DC3: 03                    rr a
+0DC4: 03                    rr a
+0DC5: 03                    rr a
+0DC6: FC                    mov r4,a
+0DC7: EF                    mov a,r7
+0DC8: 54 07                 anl a,#0x07
+0DCA: 4C                    orl a,r4
+0DCB: 90 7F D7              mov dptr,#TOGCTL
+0DCE: F0                    movx @dptr,a
+0DCF: E0                    movx a,@dptr
+0DD0: 44 20                 orl a,#0x20
+0DD2: F0                    movx @dptr,a
+0DD3: 02 12 ED     cf_end:  ljmp hsnak
+0DD6: 90 7F EA     cf_dev:  mov dptr,#SETUPDAT+2
+0DD9: E0                    movx a,@dptr
+0DDA: B4 01 05              cjne a,#1,cf_st
+0DDD: C2 00                 clr B_RWU
+0DDF: 02 12 ED              ljmp hsnak
+0DE2: 02 12 E6     cf_st:   ljmp stall
                    
-07C1: EE           setf:    mov a,r6
-07C2: 54 1F                 anl a,#0x1F
-07C4: 60 0D                 jz sf_dev
-07C6: B4 02 E6              cjne a,#2,cf_end
-07C9: 12 13 60              lcall epcs
-07CC: 40 E1                 jc cf_end
-07CE: 74 01                 mov a,#1
-07D0: F0                    movx @dptr,a            ; set STALL
-07D1: 80 DC                 sjmp cf_end
-07D3: 90 7F EA     sf_dev:  mov dptr,#SETUPDAT+2
-07D6: E0                    movx a,@dptr
-07D7: B4 01 E4              cjne a,#1,cf_st
-07DA: D2 00                 setb B_RWU
-07DC: 80 D1                 sjmp cf_end
+0DE5: EE           setf:    mov a,r6
+0DE6: 54 1F                 anl a,#0x1F
+0DE8: 60 0D                 jz sf_dev
+0DEA: B4 02 E6              cjne a,#2,cf_end
+0DED: 12 13 60              lcall epcs
+0DF0: 40 E1                 jc cf_end
+0DF2: 74 01                 mov a,#1
+0DF4: F0                    movx @dptr,a            ; set STALL
+0DF5: 80 DC                 sjmp cf_end
+0DF7: 90 7F EA     sf_dev:  mov dptr,#SETUPDAT+2
+0DFA: E0                    movx a,@dptr
+0DFB: B4 01 E4              cjne a,#1,cf_st
+0DFE: D2 00                 setb B_RWU
+0E00: 80 D1                 sjmp cf_end
                    
                    
-065F:                       .org 0x065F
+1447:                       .org 0x1447
                    ; block setup_desc
-065F: 90 7F EB     gdesc:   mov dptr,#SETUPDAT+3
-0662: E0                    movx a,@dptr
-0663: B4 01 17              cjne a,#1,gd2
-0666: 90 14 47              mov dptr,#dev_boot
-0669: 30 06 03              jnb B_CLASS,gd_p
-066C: 90 14 72              mov dptr,#dev_class
-066F: AC 82        gd_p:    mov r4,dpl              ; the EZ-USB core sends it 
-0671: E5 83                 mov a,dph
-0673: 90 7F D4              mov dptr,#SUDPTRH
-0676: F0                    movx @dptr,a
-0677: A3                    inc dptr
-0678: EC                    mov a,r4
-0679: F0                    movx @dptr,a
-067A: 02 12 ED              ljmp hsnak
-067D: B4 02 11     gd2:     cjne a,#2,gd3
-0680: 90 7F EA              mov dptr,#SETUPDAT+2
-0683: E0                    movx a,@dptr
-0684: 70 57                 jnz gd_st
-0686: 90 14 59              mov dptr,#cfg_boot
-0689: 30 06 E3              jnb B_CLASS,gd_p
-068C: 90 00 ED              mov dptr,#cfg_class
-068F: 80 DE                 sjmp gd_p
-0691: B4 03 49     gd3:     cjne a,#3,gd_st
-0694: 90 7F EA              mov dptr,#SETUPDAT+2
-0697: E0                    movx a,@dptr
-0698: FF                    mov r7,a
-0699: 24 FA                 add a,#(256-6)  ; carry if index >= 6
-069B: 40 40                 jc gd_st
-069D: EF                    mov a,r7
-069E: 23                    rl a
-069F: FF                    mov r7,a
-06A0: 90 14 E0              mov dptr,#strtab
-06A3: 93                    movc a,@a+dptr
-06A4: FE                    mov r6,a
-06A5: EF                    mov a,r7
-06A6: 04                    inc a
-06A7: 93                    movc a,@a+dptr
-06A8: F5 82                 mov dpl,a
-06AA: 8E 83                 mov dph,r6
+1447: 90 7F EB     gdesc:   mov dptr,#SETUPDAT+3
+144A: E0                    movx a,@dptr
+144B: B4 01 17              cjne a,#1,gd2
+144E: 90 07 66              mov dptr,#dev_boot
+1451: 30 06 03              jnb B_CLASS,gd_p
+1454: 90 07 91              mov dptr,#dev_class
+1457: AC 82        gd_p:    mov r4,dpl              ; the EZ-USB core sends it 
+1459: E5 83                 mov a,dph
+145B: 90 7F D4              mov dptr,#SUDPTRH
+145E: F0                    movx @dptr,a
+145F: A3                    inc dptr
+1460: EC                    mov a,r4
+1461: F0                    movx @dptr,a
+1462: 02 12 ED              ljmp hsnak
+1465: B4 02 11     gd2:     cjne a,#2,gd3
+1468: 90 7F EA              mov dptr,#SETUPDAT+2
+146B: E0                    movx a,@dptr
+146C: 70 57                 jnz gd_st
+146E: 90 07 78              mov dptr,#cfg_boot
+1471: 30 06 E3              jnb B_CLASS,gd_p
+1474: 90 05 30              mov dptr,#cfg_class
+1477: 80 DE                 sjmp gd_p
+1479: B4 03 49     gd3:     cjne a,#3,gd_st
+147C: 90 7F EA              mov dptr,#SETUPDAT+2
+147F: E0                    movx a,@dptr
+1480: FF                    mov r7,a
+1481: 24 F9                 add a,#(256-7)  ; carry if index >= 7
+1483: 40 40                 jc gd_st
+1485: EF                    mov a,r7
+1486: 23                    rl a
+1487: FF                    mov r7,a
+1488: 90 08 0B              mov dptr,#strtab
+148B: 93                    movc a,@a+dptr
+148C: FE                    mov r6,a
+148D: EF                    mov a,r7
+148E: 04                    inc a
+148F: 93                    movc a,@a+dptr
+1490: F5 82                 mov dpl,a
+1492: 8E 83                 mov dph,r6
                             ; strings are copied by hand (AN2131 rev D errata #
-06AC: E0           gd_s:    movx a,@dptr            ; bLength
-06AD: FF                    mov r7,a
-06AE: C0 82                 push dpl
-06B0: C0 83                 push dph
-06B2: 90 7F EF              mov dptr,#SETUPDAT+7
-06B5: E0                    movx a,@dptr
-06B6: 70 0A                 jnz gd_l                ; wLength >= 256
-06B8: 90 7F EE              mov dptr,#SETUPDAT+6
-06BB: E0                    movx a,@dptr
-06BC: C3                    clr c
-06BD: 9F                    subb a,r7
-06BE: 50 02                 jnc gd_l                ; wLength >= bLength
-06C0: E0                    movx a,@dptr
-06C1: FF                    mov r7,a                ; send only wLength
-06C2: D0 83        gd_l:    pop dph
-06C4: D0 82                 pop dpl
-06C6: EF                    mov a,r7
-06C7: FE                    mov r6,a
-06C8: 60 0F                 jz gd_z
-06CA: C0 92                 push MPAGE
-06CC: 75 92 7F              mov MPAGE,#0x7F
-06CF: 78 00                 mov r0,#0x00            ; @r0 -> IN0BUF
-06D1: E0           gd_c:    movx a,@dptr
-06D2: A3                    inc dptr
-06D3: F2                    movx @r0,a
-06D4: 08                    inc r0
-06D5: DF FA                 djnz r7,gd_c
-06D7: D0 92                 pop MPAGE
-06D9: EE           gd_z:    mov a,r6
-06DA: 02 13 47              ljmp sendn
-06DD: 02 12 E6     gd_st:   ljmp stall
+1494: E0           gd_s:    movx a,@dptr            ; bLength
+1495: FF                    mov r7,a
+1496: C0 82                 push dpl
+1498: C0 83                 push dph
+149A: 90 7F EF              mov dptr,#SETUPDAT+7
+149D: E0                    movx a,@dptr
+149E: 70 0A                 jnz gd_l                ; wLength >= 256
+14A0: 90 7F EE              mov dptr,#SETUPDAT+6
+14A3: E0                    movx a,@dptr
+14A4: C3                    clr c
+14A5: 9F                    subb a,r7
+14A6: 50 02                 jnc gd_l                ; wLength >= bLength
+14A8: E0                    movx a,@dptr
+14A9: FF                    mov r7,a                ; send only wLength
+14AA: D0 83        gd_l:    pop dph
+14AC: D0 82                 pop dpl
+14AE: EF                    mov a,r7
+14AF: FE                    mov r6,a
+14B0: 60 0F                 jz gd_z
+14B2: C0 92                 push MPAGE
+14B4: 75 92 7F              mov MPAGE,#0x7F
+14B7: 78 00                 mov r0,#0x00            ; @r0 -> IN0BUF
+14B9: E0           gd_c:    movx a,@dptr
+14BA: A3                    inc dptr
+14BB: F2                    movx @r0,a
+14BC: 08                    inc r0
+14BD: DF FA                 djnz r7,gd_c
+14BF: D0 92                 pop MPAGE
+14C1: EE           gd_z:    mov a,r6
+14C2: 02 13 47              ljmp sendn
+14C5: 02 12 E6     gd_st:   ljmp stall
                    
                    
-0902:                       .org 0x0902
+09CF:                       .org 0x09CF
                    ; block setup_class
                    ; class requests: only the sampling-frequency control on the
-0902: 90 7F EB     cls:     mov dptr,#SETUPDAT+3
-0905: E0                    movx a,@dptr
-0906: B4 01 3C              cjne a,#0x01,c_st       ; SAMPLING_FREQ_CONTROL
-0909: EE                    mov a,r6
-090A: 54 1F                 anl a,#0x1F
-090C: B4 02 36              cjne a,#0x02,c_st       ; recipient: endpoint
-090F: ED                    mov a,r5
-0910: B4 01 16              cjne a,#0x01,c_get
-0913: 90 7F C5              mov dptr,#OUT0BC        ; SET_CUR: arm EP0 OUT for 
-0916: F0                    movx @dptr,a
-0917: 90 7F B4     c_w:     mov dptr,#EP0CS
-091A: E0                    movx a,@dptr
-091B: 20 E3 F9              jb acc.3,c_w            ; OUTBSY
-091E: 90 7E C1              mov dptr,#OUT0BUF+1
-0921: E0                    movx a,@dptr
-0922: FB                    mov r3,a                ; middle byte tells 44100 (
-0923: 12 06 05              lcall set_rate
-0926: 02 12 ED              ljmp hsnak
-0929: B4 81 19     c_get:   cjne a,#0x81,c_st       ; GET_CUR
-092C: 90 1A CB              mov dptr,#X_RATE
-092F: 78 00                 mov r0,#0x00
-0931: 7F 03                 mov r7,#3
-0933: C0 92                 push MPAGE
-0935: 75 92 7F              mov MPAGE,#0x7F
-0938: E0           c_g:     movx a,@dptr
-0939: A3                    inc dptr
-093A: F2                    movx @r0,a
-093B: 08                    inc r0
-093C: DF FA                 djnz r7,c_g
-093E: D0 92                 pop MPAGE
-0940: 74 03                 mov a,#3
-0942: 02 13 47              ljmp sendn
-0945: 02 12 E6     c_st:    ljmp stall
+09CF: 90 7F EB     cls:     mov dptr,#SETUPDAT+3
+09D2: E0                    movx a,@dptr
+09D3: B4 01 3C              cjne a,#0x01,c_st       ; SAMPLING_FREQ_CONTROL
+09D6: EE                    mov a,r6
+09D7: 54 1F                 anl a,#0x1F
+09D9: B4 02 36              cjne a,#0x02,c_st       ; recipient: endpoint
+09DC: ED                    mov a,r5
+09DD: B4 01 16              cjne a,#0x01,c_get
+09E0: 90 7F C5              mov dptr,#OUT0BC        ; SET_CUR: arm EP0 OUT for 
+09E3: F0                    movx @dptr,a
+09E4: 90 7F B4     c_w:     mov dptr,#EP0CS
+09E7: E0                    movx a,@dptr
+09E8: 20 E3 F9              jb acc.3,c_w            ; OUTBSY
+09EB: 90 7E C1              mov dptr,#OUT0BUF+1
+09EE: E0                    movx a,@dptr
+09EF: FB                    mov r3,a                ; middle byte tells 44100 (
+09F0: 12 08 CE              lcall set_rate
+09F3: 02 12 ED              ljmp hsnak
+09F6: B4 81 19     c_get:   cjne a,#0x81,c_st       ; GET_CUR
+09F9: 90 1A CB              mov dptr,#X_RATE
+09FC: 78 00                 mov r0,#0x00
+09FE: 7F 03                 mov r7,#3
+0A00: C0 92                 push MPAGE
+0A02: 75 92 7F              mov MPAGE,#0x7F
+0A05: E0           c_g:     movx a,@dptr
+0A06: A3                    inc dptr
+0A07: F2                    movx @r0,a
+0A08: 08                    inc r0
+0A09: DF FA                 djnz r7,c_g
+0A0B: D0 92                 pop MPAGE
+0A0D: 74 03                 mov a,#3
+0A0F: 02 13 47              ljmp sendn
+0A12: 02 12 E6     c_st:    ljmp stall
                    
                    
-0A99:                       .org 0x0A99
+19D3:                       .org 0x19D3
                    ; block setup_vendor
                    ; vendor requests (boot mode loader)
                    ;   0xC0 IN : 4 bytes [class mode, FPGA loaded, firmware ver
                    ;   0xC1 OUT: switch to class-compliant mode (needs the FPGA
-0A99: ED           vnd:     mov a,r5
-0A9A: B4 C0 19              cjne a,#0xC0,v1
-0A9D: 90 7F 00              mov dptr,#IN0BUF
-0AA0: E4                    clr a
-0AA1: A2 06                 mov c,B_CLASS
-0AA3: 33                    rlc a
-0AA4: F0                    movx @dptr,a
-0AA5: A3                    inc dptr
-0AA6: E5 3A                 mov a,V_FPGA
-0AA8: F0                    movx @dptr,a
-0AA9: A3                    inc dptr
-0AAA: 74 02                 mov a,#FW_VERSION
-0AAC: F0                    movx @dptr,a
-0AAD: A3                    inc dptr
-0AAE: E5 47                 mov a,V_RATE
-0AB0: F0                    movx @dptr,a
-0AB1: 74 04                 mov a,#4
-0AB3: 02 13 47              ljmp sendn
-0AB6: B4 C1 09     v1:      cjne a,#0xC1,v_st
-0AB9: E5 3A                 mov a,V_FPGA
-0ABB: 60 05                 jz v_st
-0ABD: D2 07                 setb B_RENUM            ; my_poll does the switch a
-0ABF: 02 12 ED              ljmp hsnak
-0AC2: 02 12 E6     v_st:    ljmp stall
+19D3: ED           vnd:     mov a,r5
+19D4: B4 C0 19              cjne a,#0xC0,v1
+19D7: 90 7F 00              mov dptr,#IN0BUF
+19DA: E4                    clr a
+19DB: A2 06                 mov c,B_CLASS
+19DD: 33                    rlc a
+19DE: F0                    movx @dptr,a
+19DF: A3                    inc dptr
+19E0: E5 3A                 mov a,V_FPGA
+19E2: F0                    movx @dptr,a
+19E3: A3                    inc dptr
+19E4: 74 03                 mov a,#FW_VERSION
+19E6: F0                    movx @dptr,a
+19E7: A3                    inc dptr
+19E8: E5 47                 mov a,V_RATE
+19EA: F0                    movx @dptr,a
+19EB: 74 04                 mov a,#4
+19ED: 02 13 47              ljmp sendn
+19F0: B4 C1 09     v1:      cjne a,#0xC1,v_st
+19F3: E5 3A                 mov a,V_FPGA
+19F5: 60 05                 jz v_st
+19F7: D2 07                 setb B_RENUM            ; my_poll does the switch a
+19F9: 02 12 ED              ljmp hsnak
+19FC: 02 12 E6     v_st:    ljmp stall
                    
                    
-1447:                       .org 0x1447
+0766:                       .org 0x0766
                    ; block descriptors
                    dev_boot:
-1447: 12 01 10 01 
+0766: 12 01 10 01 
       00 00 00 40 
       04 16 01 80 
                             .db 0x12,0x01,0x10,0x01,0x00,0x00,0x00,0x40,0x04,0x
-1453: 01 01 01 02 
+0772: 01 01 01 02 
       00 01                 .db 0x01,0x01,0x01,0x02,0x00,0x01
                    cfg_boot:
-1459: 09 02 19 00 
+0778: 09 02 19 00 
       01 01 00 C0 
       00 09 04 00 
                             .db 0x09,0x02,0x19,0x00,0x01,0x01,0x00,0xC0,0x00,0x
-1465: 00 01 FF 00 
+0784: 00 01 FF 00 
       00 00 07 05 
       02 02 40 00 
                             .db 0x00,0x01,0xFF,0x00,0x00,0x00,0x07,0x05,0x02,0x
-1471: 00                    .db 0x00
+0790: 00                    .db 0x00
                    dev_class:
-1472: 12 01 10 01 
+0791: 12 01 10 01 
       00 00 00 40 
       04 16 01 80 
                             .db 0x12,0x01,0x10,0x01,0x00,0x00,0x00,0x40,0x04,0x
-147E: 01 02 01 02 
+079D: 01 02 01 02 
       00 01                 .db 0x01,0x02,0x01,0x02,0x00,0x01
                    str0:
-1484: 04 03 09 04 
+07A3: 04 03 09 04 
                             .db 0x04,0x03,0x09,0x04
                    str1:
-1488: 0E 03 54 00 
+07A7: 0E 03 54 00 
       41 00 53 00 
       43 00 41 00 
                             .db 0x0E,0x03,0x54,0x00,0x41,0x00,0x53,0x00,0x43,0x
-1494: 4D 00                 .db 0x4D,0x00
+07B3: 4D 00                 .db 0x4D,0x00
                    str2:
-1496: 0E 03 55 00 
+07B5: 0E 03 55 00 
       53 00 2D 00 
       34 00 32 00 
                             .db 0x0E,0x03,0x55,0x00,0x53,0x00,0x2D,0x00,0x34,0x
-14A2: 38 00                 .db 0x38,0x00
+07C1: 38 00                 .db 0x38,0x00
                    str3:
-14A4: 0E 03 4D 00 
+07C3: 0E 03 4D 00 
       49 00 44 00 
       49 00 20 00 
                             .db 0x0E,0x03,0x4D,0x00,0x49,0x00,0x44,0x00,0x49,0x
-14B0: 41 00                 .db 0x41,0x00
+07CF: 41 00                 .db 0x41,0x00
                    str4:
-14B2: 0E 03 4D 00 
+07D1: 0E 03 4D 00 
       49 00 44 00 
       49 00 20 00 
                             .db 0x0E,0x03,0x4D,0x00,0x49,0x00,0x44,0x00,0x49,0x
-14BE: 42 00                 .db 0x42,0x00
+07DD: 42 00                 .db 0x42,0x00
                    str5:
-14C0: 20 03 43 00 
+07DF: 20 03 43 00 
       6F 00 6E 00 
       74 00 72 00 
                             .db 0x20,0x03,0x43,0x00,0x6F,0x00,0x6E,0x00,0x74,0x
-14CC: 6F 00 6C 00 
+07EB: 6F 00 6C 00 
       20 00 53 00 
       75 00 72 00 
                             .db 0x6F,0x00,0x6C,0x00,0x20,0x00,0x53,0x00,0x75,0x
-14D8: 66 00 61 00 
+07F7: 66 00 61 00 
       63 00 65 00 
                             .db 0x66,0x00,0x61,0x00,0x63,0x00,0x65,0x00
+                   str6:
+07FF: 0C 03 4B 00 
+      6E 00 6F 00 
+      62 00 73 00 
+                            .db 0x0C,0x03,0x4B,0x00,0x6E,0x00,0x6F,0x00,0x62,0x
                    strtab:
-14E0: 14 84                 .dw str0
-14E2: 14 88                 .dw str1
-14E4: 14 96                 .dw str2
-14E6: 14 A4                 .dw str3
-14E8: 14 B2                 .dw str4
-14EA: 14 C0                 .dw str5
+080B: 07 A3                 .dw str0
+080D: 07 A7                 .dw str1
+080F: 07 B5                 .dw str2
+0811: 07 C3                 .dw str3
+0813: 07 D1                 .dw str4
+0815: 07 DF                 .dw str5
+0817: 07 FF                 .dw str6
                    
                    
-00ED:                       .org 0x00ED
+0530:                       .org 0x0530
                    ; block cfg_class
                    cfg_class:
-00ED: 09 02 86 01 
+0530: 09 02 97 01 
       05 01 00 C0 
       00 09 04 00 
-                            .db 0x09,0x02,0x86,0x01,0x05,0x01,0x00,0xC0,0x00,0x
-00F9: 00 00 01 01 
+                            .db 0x09,0x02,0x97,0x01,0x05,0x01,0x00,0xC0,0x00,0x
+053C: 00 00 01 01 
       00 00 0C 24 
       01 00 01 4B 
                             .db 0x00,0x00,0x01,0x01,0x00,0x00,0x0C,0x24,0x01,0x
-0105: 00 04 01 02 
+0548: 00 04 01 02 
       03 04 0C 24 
       02 01 01 01 
                             .db 0x00,0x04,0x01,0x02,0x03,0x04,0x0C,0x24,0x02,0x
-0111: 00 02 03 00 
+0554: 00 02 03 00 
       00 00 09 24 
       03 02 01 03 
                             .db 0x00,0x02,0x03,0x00,0x00,0x00,0x09,0x24,0x03,0x
-011D: 00 01 00 0C 
+0560: 00 01 00 0C 
       24 02 03 03 
       06 00 02 03 
                             .db 0x00,0x01,0x00,0x0C,0x24,0x02,0x03,0x03,0x06,0x
-0129: 00 00 00 09 
+056C: 00 00 00 09 
       24 03 04 01 
       01 00 03 00 
                             .db 0x00,0x00,0x00,0x09,0x24,0x03,0x04,0x01,0x01,0x
-0135: 0C 24 02 05 
+0578: 0C 24 02 05 
       03 06 00 02 
       03 00 00 00 
                             .db 0x0C,0x24,0x02,0x05,0x03,0x06,0x00,0x02,0x03,0x
-0141: 09 24 03 06 
+0584: 09 24 03 06 
       01 01 00 05 
       00 09 04 01 
                             .db 0x09,0x24,0x03,0x06,0x01,0x01,0x00,0x05,0x00,0x
-014D: 00 00 01 02 
+0590: 00 00 01 02 
       00 00 09 04 
       01 01 02 01 
                             .db 0x00,0x00,0x01,0x02,0x00,0x00,0x09,0x04,0x01,0x
-0159: 02 00 00 07 
+059C: 02 00 00 07 
       24 01 01 01 
       01 00 0E 24 
                             .db 0x02,0x00,0x00,0x07,0x24,0x01,0x01,0x01,0x01,0x
-0165: 02 01 02 03 
+05A8: 02 01 02 03 
       18 02 44 AC 
       00 80 BB 00 
                             .db 0x02,0x01,0x02,0x03,0x18,0x02,0x44,0xAC,0x00,0x
-0171: 09 05 0A 05 
+05B4: 09 05 0A 05 
       2C 01 01 00 
       89 07 25 01 
                             .db 0x09,0x05,0x0A,0x05,0x2C,0x01,0x01,0x00,0x89,0x
-017D: 01 00 00 00 
+05C0: 01 00 00 00 
       09 05 89 01 
       03 00 01 05 
                             .db 0x01,0x00,0x00,0x00,0x09,0x05,0x89,0x01,0x03,0x
-0189: 00 09 04 02 
+05CC: 00 09 04 02 
       00 00 01 02 
       00 00 09 04 
                             .db 0x00,0x09,0x04,0x02,0x00,0x00,0x01,0x02,0x00,0x
-0195: 02 01 01 01 
+05D8: 02 01 01 01 
       02 00 00 07 
       24 01 04 01 
                             .db 0x02,0x01,0x01,0x01,0x02,0x00,0x00,0x07,0x24,0x
-01A1: 01 00 0E 24 
+05E4: 01 00 0E 24 
       02 01 02 03 
       18 02 44 AC 
                             .db 0x01,0x00,0x0E,0x24,0x02,0x01,0x02,0x03,0x18,0x
-01AD: 00 80 BB 00 
+05F0: 00 80 BB 00 
       09 05 88 05 
       2C 01 01 00 
                             .db 0x00,0x80,0xBB,0x00,0x09,0x05,0x88,0x05,0x2C,0x
-01B9: 00 07 25 01 
+05FC: 00 07 25 01 
       01 00 00 00 
       09 04 03 00 
                             .db 0x00,0x07,0x25,0x01,0x01,0x00,0x00,0x00,0x09,0x
-01C5: 00 01 02 00 
+0608: 00 01 02 00 
       00 09 04 03 
       01 01 01 02 
                             .db 0x00,0x01,0x02,0x00,0x00,0x09,0x04,0x03,0x01,0x
-01D1: 00 00 07 24 
+0614: 00 00 07 24 
       01 06 01 01 
       00 0E 24 02 
                             .db 0x00,0x00,0x07,0x24,0x01,0x06,0x01,0x01,0x00,0x
-01DD: 01 02 03 18 
+0620: 01 02 03 18 
       02 44 AC 00 
       80 BB 00 09 
                             .db 0x01,0x02,0x03,0x18,0x02,0x44,0xAC,0x00,0x80,0x
-01E9: 05 8A 05 2C 
+062C: 05 8A 05 2C 
       01 01 00 00 
       07 25 01 01 
                             .db 0x05,0x8A,0x05,0x2C,0x01,0x01,0x00,0x00,0x07,0x
-01F5: 00 00 00 09 
+0638: 00 00 00 09 
       04 04 00 02 
       01 03 00 00 
                             .db 0x00,0x00,0x00,0x09,0x04,0x04,0x00,0x02,0x01,0x
-0201: 07 24 01 00 
-      01 72 00 06 
+0644: 07 24 01 00 
+      01 83 00 06 
       24 02 01 01 
-                            .db 0x07,0x24,0x01,0x00,0x01,0x72,0x00,0x06,0x24,0x
-020D: 03 06 24 02 
+                            .db 0x07,0x24,0x01,0x00,0x01,0x83,0x00,0x06,0x24,0x
+0650: 03 06 24 02 
       02 02 00 09 
       24 03 01 03 
                             .db 0x03,0x06,0x24,0x02,0x02,0x02,0x00,0x09,0x24,0x
-0219: 01 02 01 03 
+065C: 01 02 01 03 
       09 24 03 02 
       04 01 01 01 
                             .db 0x01,0x02,0x01,0x03,0x09,0x24,0x03,0x02,0x04,0x
-0225: 00 06 24 02 
+0668: 00 06 24 02 
       01 05 04 06 
       24 02 02 06 
                             .db 0x00,0x06,0x24,0x02,0x01,0x05,0x04,0x06,0x24,0x
-0231: 00 09 24 03 
+0674: 00 09 24 03 
       01 07 01 06 
       01 04 09 24 
                             .db 0x00,0x09,0x24,0x03,0x01,0x07,0x01,0x06,0x01,0x
-023D: 03 02 08 01 
+0680: 03 02 08 01 
       05 01 00 06 
       24 02 01 09 
                             .db 0x03,0x02,0x08,0x01,0x05,0x01,0x00,0x06,0x24,0x
-0249: 05 09 24 03 
+068C: 05 09 24 03 
       01 0A 01 09 
-      01 05 09 05 
+      01 05 06 24 
                             .db 0x05,0x09,0x24,0x03,0x01,0x0A,0x01,0x09,0x01,0x
-0255: 06 02 40 00 
-      00 00 00 07 
-      25 01 03 01 
-                            .db 0x06,0x02,0x40,0x00,0x00,0x00,0x00,0x07,0x25,0x
-0261: 05 09 09 05 
+0698: 02 01 0B 06 
+      09 24 03 01 
+      0C 01 0B 01 
+                            .db 0x02,0x01,0x0B,0x06,0x09,0x24,0x03,0x01,0x0C,0x
+06A4: 06 09 05 06 
+      02 40 00 00 
+      00 00 08 25 
+                            .db 0x06,0x09,0x05,0x06,0x02,0x40,0x00,0x00,0x00,0x
+06B0: 01 04 01 05 
+      09 0B 09 05 
       86 02 40 00 
-      00 00 00 07 
-                            .db 0x05,0x09,0x09,0x05,0x86,0x02,0x40,0x00,0x00,0x
-026D: 25 01 03 03 
-      07 0A                 .db 0x25,0x01,0x03,0x03,0x07,0x0A
+                            .db 0x01,0x04,0x01,0x05,0x09,0x0B,0x09,0x05,0x86,0x
+06BC: 00 00 00 08 
+      25 01 04 03 
+      07 0A 0C              .db 0x00,0x00,0x00,0x08,0x25,0x01,0x04,0x03,0x07,0x
                    
                    
-05CF:                       .org 0x05CF
+0898:                       .org 0x0898
                    ; block rate
                    
                    ; per-rate data: FPGA rate code, the one rate-dependent word
                    ; sequence, nominal feedback (10.14, LE), rate (LE), 3 zero 
                    ; X_FBSUM/X_FBCNT. The last 9 bytes are copied to X_FB..X_FB
-05CF: 08 72 66 06 
+0898: 08 72 66 06 
       0B 44 AC 00 
       00 00 00     rinfo44: .db 0x08,0x72, 0x66,0x06,0x0B, 0x44,0xAC,0x00, 0x00
-05DA: 09 73 00 00 
+08A3: 09 73 00 00 
       0C 80 BB 00 
       00 00 00     rinfo48: .db 0x09,0x73, 0x00,0x00,0x0C, 0x80,0xBB,0x00, 0x00
                    ; serial words written to FPGA 0x2018 for a rate change (usb
                    ; entry 25 comes from rinfo
-05E5: 40 42 45 46 
+08AE: 40 42 45 46 
       48 4A 4C 4E 
       50 52 54 56 
       58 5A 5C 5E 
                    rseq:    .db 0x40,0x42,0x45,0x46,0x48,0x4A,0x4C,0x4E,0x50,0x
-05F5: 60 62 64 66 
+08BE: 60 62 64 66 
       68 6A 6C 6E 
       70 72 74 76 
       78 7A 7C 7E 
@@ -649,200 +662,200 @@
                    
                    ; set the sample rate. r3 = middle byte of the rate (0xAC = 
                    set_rate:
-0605: 90 05 CF              mov dptr,#rinfo44
-0608: BB AC 02              cjne r3,#0xAC,sr1
-060B: 80 06                 sjmp sr_go
-060D: 90 05 DA     sr1:     mov dptr,#rinfo48
-0610: BB BB 04              cjne r3,#0xBB,sr_ret
-0613: E0           sr_go:   movx a,@dptr
-0614: B5 47 01              cjne a,V_RATE,sr_new
-0617: 22           sr_ret:  ret
-0618: F5 47        sr_new:  mov V_RATE,a
-061A: 45 35                 orl a,V_FMT
-061C: AA 82                 mov r2,dpl
-061E: AC 83                 mov r4,dph
-0620: 90 20 14              mov dptr,#F_RATE
-0623: F0                    movx @dptr,a
-0624: 8A 82                 mov dpl,r2
-0626: 8C 83                 mov dph,r4
-0628: A3                    inc dptr
-0629: E0                    movx a,@dptr
-062A: FD                    mov r5,a                ; rate-dependent word
-062B: A3                    inc dptr
-062C: AA 82                 mov r2,dpl
-062E: AC 83                 mov r4,dph              ; r4:r2 -> 9 bytes for X_FB
-0630: C0 92                 push MPAGE
-0632: 75 92 20              mov MPAGE,#0x20
-0635: 78 18                 mov r0,#(F_RATE & 0xFF) + 4   ; FPGA 0x2018
-0637: 90 05 E5              mov dptr,#rseq
-063A: 7E 00                 mov r6,#0
-063C: E0           sr_l:    movx a,@dptr
-063D: BE 19 01              cjne r6,#25,sr_w
-0640: ED                    mov a,r5
-0641: F2           sr_w:    movx @r0,a
-0642: A3                    inc dptr
-0643: 0E                    inc r6
-0644: BE 20 F5              cjne r6,#32,sr_l
-0647: 75 92 1A              mov MPAGE,#(X_FB >> 8)
-064A: 78 C8                 mov r0,#(X_FB & 0xFF)
-064C: 8A 82                 mov dpl,r2
-064E: 8C 83                 mov dph,r4
-0650: 7E 09                 mov r6,#9
-0652: C2 AF                 clr EA                  ; sof_hook reads these
-0654: E0           sr_c:    movx a,@dptr
-0655: A3                    inc dptr
-0656: F2                    movx @r0,a
-0657: 08                    inc r0
-0658: DE FA                 djnz r6,sr_c
-065A: D2 AF                 setb EA
-065C: D0 92                 pop MPAGE
-065E: 22                    ret
+08CE: 90 08 98              mov dptr,#rinfo44
+08D1: BB AC 02              cjne r3,#0xAC,sr1
+08D4: 80 06                 sjmp sr_go
+08D6: 90 08 A3     sr1:     mov dptr,#rinfo48
+08D9: BB BB 04              cjne r3,#0xBB,sr_ret
+08DC: E0           sr_go:   movx a,@dptr
+08DD: B5 47 01              cjne a,V_RATE,sr_new
+08E0: 22           sr_ret:  ret
+08E1: F5 47        sr_new:  mov V_RATE,a
+08E3: 45 35                 orl a,V_FMT
+08E5: AA 82                 mov r2,dpl
+08E7: AC 83                 mov r4,dph
+08E9: 90 20 14              mov dptr,#F_RATE
+08EC: F0                    movx @dptr,a
+08ED: 8A 82                 mov dpl,r2
+08EF: 8C 83                 mov dph,r4
+08F1: A3                    inc dptr
+08F2: E0                    movx a,@dptr
+08F3: FD                    mov r5,a                ; rate-dependent word
+08F4: A3                    inc dptr
+08F5: AA 82                 mov r2,dpl
+08F7: AC 83                 mov r4,dph              ; r4:r2 -> 9 bytes for X_FB
+08F9: C0 92                 push MPAGE
+08FB: 75 92 20              mov MPAGE,#0x20
+08FE: 78 18                 mov r0,#(F_RATE & 0xFF) + 4   ; FPGA 0x2018
+0900: 90 08 AE              mov dptr,#rseq
+0903: 7E 00                 mov r6,#0
+0905: E0           sr_l:    movx a,@dptr
+0906: BE 19 01              cjne r6,#25,sr_w
+0909: ED                    mov a,r5
+090A: F2           sr_w:    movx @r0,a
+090B: A3                    inc dptr
+090C: 0E                    inc r6
+090D: BE 20 F5              cjne r6,#32,sr_l
+0910: 75 92 1A              mov MPAGE,#(X_FB >> 8)
+0913: 78 C8                 mov r0,#(X_FB & 0xFF)
+0915: 8A 82                 mov dpl,r2
+0917: 8C 83                 mov dph,r4
+0919: 7E 09                 mov r6,#9
+091B: C2 AF                 clr EA                  ; sof_hook reads these
+091D: E0           sr_c:    movx a,@dptr
+091E: A3                    inc dptr
+091F: F2                    movx @r0,a
+0920: 08                    inc r0
+0921: DE FA                 djnz r6,sr_c
+0923: D2 AF                 setb EA
+0925: D0 92                 pop MPAGE
+0927: 22                    ret
                    
                    
-07DE:                       .org 0x07DE
+00ED:                       .org 0x00ED
                    ; block sof_hook
                    ; Called from the SOF ISR in place of "FPGA[0x2015]=1; R7=A=
                    ; Must return A = R7 = frames captured this ms. May use A, D
                    sof_hook:
-07DE: 90 20 15              mov dptr,#F_CMD
-07E1: 74 01                 mov a,#0x01
-07E3: F0                    movx @dptr,a
-07E4: 90 21 18              mov dptr,#F_FRAMES
-07E7: E0                    movx a,@dptr
-07E8: FF                    mov r7,a
-07E9: 30 06 64              jnb B_CLASS,sh_ret
+00ED: 90 20 15              mov dptr,#F_CMD
+00F0: 74 01                 mov a,#0x01
+00F2: F0                    movx @dptr,a
+00F3: 90 21 18              mov dptr,#F_FRAMES
+00F6: E0                    movx a,@dptr
+00F7: FF                    mov r7,a
+00F8: 30 06 64              jnb B_CLASS,sh_ret
                             ; feedback = frames counted over 256 ms, as samples
-07EC: 90 1A CE              mov dptr,#X_FBSUM
-07EF: E0                    movx a,@dptr
-07F0: 2F                    add a,r7
-07F1: F0                    movx @dptr,a
-07F2: A3                    inc dptr
-07F3: E0                    movx a,@dptr
-07F4: 34 00                 addc a,#0
-07F6: F0                    movx @dptr,a
-07F7: A3                    inc dptr                ; X_FBCNT
-07F8: E0                    movx a,@dptr
-07F9: 04                    inc a
-07FA: F0                    movx @dptr,a
-07FB: FA                    mov r2,a
-07FC: 54 0F                 anl a,#0x0F             ; every 16 ms: S_TICK++ (su
-07FE: 70 06                 jnz sh_t
-0800: 90 16 63              mov dptr,#S_TICK
-0803: E0                    movx a,@dptr
-0804: 04                    inc a
-0805: F0                    movx @dptr,a
-0806: EA           sh_t:    mov a,r2
-0807: 70 27                 jnz sh_w
-0809: 90 1A CE              mov dptr,#X_FBSUM
-080C: E0                    movx a,@dptr
-080D: FA                    mov r2,a                ; sum lo
-080E: E4                    clr a
-080F: F0                    movx @dptr,a
-0810: A3                    inc dptr
-0811: E0                    movx a,@dptr
-0812: FB                    mov r3,a                ; sum hi
-0813: E4                    clr a
-0814: F0                    movx @dptr,a
-0815: 90 1A C8              mov dptr,#X_FB
-0818: EA                    mov a,r2                ; fb0 = (lo & 3) << 6
-0819: 03                    rr a
-081A: 03                    rr a
-081B: FC                    mov r4,a
-081C: 54 C0                 anl a,#0xC0
-081E: F0                    movx @dptr,a
-081F: A3                    inc dptr
-0820: EB                    mov a,r3                ; fb1 = (hi << 6 | lo >> 2)
-0821: 03                    rr a
-0822: 03                    rr a
-0823: FD                    mov r5,a
-0824: 54 C0                 anl a,#0xC0
-0826: CC                    xch a,r4
-0827: 54 3F                 anl a,#0x3F
-0829: 4C                    orl a,r4
-082A: F0                    movx @dptr,a
-082B: A3                    inc dptr
-082C: ED                    mov a,r5                ; fb2 = hi >> 2
-082D: 54 3F                 anl a,#0x3F
-082F: F0                    movx @dptr,a
-0830: 90 7F E2     sh_w:    mov dptr,#FASTXFR       ; feedback goes out on EP 0
-0833: 74 52                 mov a,#0x52             ; FISO off so the 8051 writ
-0835: F0                    movx @dptr,a
-0836: 90 1A C8              mov dptr,#X_FB
-0839: E0                    movx a,@dptr
-083A: FA                    mov r2,a
-083B: A3                    inc dptr
-083C: E0                    movx a,@dptr
-083D: FB                    mov r3,a
-083E: A3                    inc dptr
-083F: E0                    movx a,@dptr
-0840: FC                    mov r4,a
-0841: 90 7F 69              mov dptr,#IN9DATA
-0844: EA                    mov a,r2
-0845: F0                    movx @dptr,a
-0846: EB                    mov a,r3
-0847: F0                    movx @dptr,a
-0848: EC                    mov a,r4
-0849: F0                    movx @dptr,a
-084A: 90 7F E2              mov dptr,#FASTXFR
-084D: 74 D2                 mov a,#0xD2
-084F: F0                    movx @dptr,a
-0850: EF           sh_ret:  mov a,r7
-0851: 22                    ret
+00FB: 90 1A CE              mov dptr,#X_FBSUM
+00FE: E0                    movx a,@dptr
+00FF: 2F                    add a,r7
+0100: F0                    movx @dptr,a
+0101: A3                    inc dptr
+0102: E0                    movx a,@dptr
+0103: 34 00                 addc a,#0
+0105: F0                    movx @dptr,a
+0106: A3                    inc dptr                ; X_FBCNT
+0107: E0                    movx a,@dptr
+0108: 04                    inc a
+0109: F0                    movx @dptr,a
+010A: FA                    mov r2,a
+010B: 54 0F                 anl a,#0x0F             ; every 16 ms: S_TICK++ (su
+010D: 70 06                 jnz sh_t
+010F: 90 16 63              mov dptr,#S_TICK
+0112: E0                    movx a,@dptr
+0113: 04                    inc a
+0114: F0                    movx @dptr,a
+0115: EA           sh_t:    mov a,r2
+0116: 70 27                 jnz sh_w
+0118: 90 1A CE              mov dptr,#X_FBSUM
+011B: E0                    movx a,@dptr
+011C: FA                    mov r2,a                ; sum lo
+011D: E4                    clr a
+011E: F0                    movx @dptr,a
+011F: A3                    inc dptr
+0120: E0                    movx a,@dptr
+0121: FB                    mov r3,a                ; sum hi
+0122: E4                    clr a
+0123: F0                    movx @dptr,a
+0124: 90 1A C8              mov dptr,#X_FB
+0127: EA                    mov a,r2                ; fb0 = (lo & 3) << 6
+0128: 03                    rr a
+0129: 03                    rr a
+012A: FC                    mov r4,a
+012B: 54 C0                 anl a,#0xC0
+012D: F0                    movx @dptr,a
+012E: A3                    inc dptr
+012F: EB                    mov a,r3                ; fb1 = (hi << 6 | lo >> 2)
+0130: 03                    rr a
+0131: 03                    rr a
+0132: FD                    mov r5,a
+0133: 54 C0                 anl a,#0xC0
+0135: CC                    xch a,r4
+0136: 54 3F                 anl a,#0x3F
+0138: 4C                    orl a,r4
+0139: F0                    movx @dptr,a
+013A: A3                    inc dptr
+013B: ED                    mov a,r5                ; fb2 = hi >> 2
+013C: 54 3F                 anl a,#0x3F
+013E: F0                    movx @dptr,a
+013F: 90 7F E2     sh_w:    mov dptr,#FASTXFR       ; feedback goes out on EP 0
+0142: 74 52                 mov a,#0x52             ; FISO off so the 8051 writ
+0144: F0                    movx @dptr,a
+0145: 90 1A C8              mov dptr,#X_FB
+0148: E0                    movx a,@dptr
+0149: FA                    mov r2,a
+014A: A3                    inc dptr
+014B: E0                    movx a,@dptr
+014C: FB                    mov r3,a
+014D: A3                    inc dptr
+014E: E0                    movx a,@dptr
+014F: FC                    mov r4,a
+0150: 90 7F 69              mov dptr,#IN9DATA
+0153: EA                    mov a,r2
+0154: F0                    movx @dptr,a
+0155: EB                    mov a,r3
+0156: F0                    movx @dptr,a
+0157: EC                    mov a,r4
+0158: F0                    movx @dptr,a
+0159: 90 7F E2              mov dptr,#FASTXFR
+015C: 74 D2                 mov a,#0xD2
+015E: F0                    movx @dptr,a
+015F: EF           sh_ret:  mov a,r7
+0160: 22                    ret
                    
                    
-0046:                       .org 0x0046
+0A15:                       .org 0x0A15
                    ; block my_poll
                    my_poll:
-0046: 12 00 80              lcall TD_POLL
-0049: 30 07 0A              jnb B_RENUM,mp1
-004C: C2 07                 clr B_RENUM
-004E: 12 17 F4              lcall class_init
-0051: D2 05                 setb B_RENUMF
-0053: 02 16 DB              ljmp DISCON             ; disconnect, reappear with
-0056: 30 06 22     mp1:     jnb B_CLASS,mp_r
-0059: 90 1A 0D              mov dptr,#X_FADERM      ; MASTER fader -> output le
-005C: E0                    movx a,@dptr            ; level = fader * 0x40 on v
-005D: FF                    mov r7,a
-005E: 90 1A D1              mov dptr,#X_LASTM
-0061: E0                    movx a,@dptr
-0062: 6F                    xrl a,r7
-0063: 60 16                 jz mp_r
-0065: EF                    mov a,r7
-0066: F0                    movx @dptr,a
-0067: 03                    rr a
-0068: 03                    rr a
-0069: FE                    mov r6,a
-006A: 54 3F                 anl a,#0x3F
-006C: FA                    mov r2,a
-006D: EE                    mov a,r6
-006E: 54 C0                 anl a,#0xC0
-0070: FB                    mov r3,a
-0071: 79 08                 mov r1,#8
-0073: 12 1A D4              lcall vol_set
-0076: 79 09                 mov r1,#9
-0078: 02 1A D4              ljmp vol_set
-007B: 22           mp_r:    ret
+0A15: 12 00 80              lcall TD_POLL
+0A18: 30 07 0A              jnb B_RENUM,mp1
+0A1B: C2 07                 clr B_RENUM
+0A1D: 12 17 F4              lcall class_init
+0A20: D2 05                 setb B_RENUMF
+0A22: 02 16 DB              ljmp DISCON             ; disconnect, reappear with
+0A25: 30 06 22     mp1:     jnb B_CLASS,mp_r
+0A28: 90 1A 0D              mov dptr,#X_FADERM      ; MASTER fader -> output le
+0A2B: E0                    movx a,@dptr            ; level = fader * 0x40 on v
+0A2C: FF                    mov r7,a
+0A2D: 90 1A D1              mov dptr,#X_LASTM
+0A30: E0                    movx a,@dptr
+0A31: 6F                    xrl a,r7
+0A32: 60 16                 jz mp_r
+0A34: EF                    mov a,r7
+0A35: F0                    movx @dptr,a
+0A36: 03                    rr a
+0A37: 03                    rr a
+0A38: FE                    mov r6,a
+0A39: 54 3F                 anl a,#0x3F
+0A3B: FA                    mov r2,a
+0A3C: EE                    mov a,r6
+0A3D: 54 C0                 anl a,#0xC0
+0A3F: FB                    mov r3,a
+0A40: 79 08                 mov r1,#8
+0A42: 12 0C 9E              lcall vol_set
+0A45: 79 09                 mov r1,#9
+0A47: 02 0C 9E              ljmp vol_set
+0A4A: 22           mp_r:    ret
                    
                    
-1975:                       .org 0x1975
+1380:                       .org 0x1380
                    ; block in4
                    ; C=1: skip the surface report (IN4 still owned by the host)
                    in4_gate:
-1975: 20 06 07              jb B_CLASS,ig_go
-1978: 90 7F BC              mov dptr,#IN4CS
-197B: E0                    movx a,@dptr
-197C: A2 E1                 mov c,acc.1
-197E: 22                    ret
-197F: C3           ig_go:   clr c
-1980: 22                    ret
+1380: 20 06 07              jb B_CLASS,ig_go
+1383: 90 7F BC              mov dptr,#IN4CS
+1386: E0                    movx a,@dptr
+1387: A2 E1                 mov c,acc.1
+1389: 22                    ret
+138A: C3           ig_go:   clr c
+138B: 22                    ret
                    
                    in4_commit:                     ; the 21-byte surface report
-1981: 20 06 07              jb B_CLASS,ic_c
-1984: 90 7F BD              mov dptr,#IN4BC
-1987: 74 15                 mov a,#0x15
-1989: F0                    movx @dptr,a
-198A: 22                    ret
-198B: 02 06 E0     ic_c:    ljmp surf_scan          ; class mode: turn it into 
+138C: 20 06 07              jb B_CLASS,ic_c
+138F: 90 7F BD              mov dptr,#IN4BC
+1392: 74 15                 mov a,#0x15
+1394: F0                    movx @dptr,a
+1395: 22                    ret
+1396: 02 01 61     ic_c:    ljmp surf_scan          ; class mode: turn it into 
                    
                    
 17F4:                       .org 0x17F4
@@ -865,14 +878,14 @@
 1811: F0                    movx @dptr,a
 1812: 75 47 FF              mov V_RATE,#0xFF        ; force the rate sequence
 1815: 7B BB                 mov r3,#0xBB
-1817: 12 06 05              lcall set_rate          ; 48 kHz
+1817: 12 08 CE              lcall set_rate          ; 48 kHz
 181A: 90 1A 0D              mov dptr,#X_FADERM      ; force a master-volume upd
 181D: E0                    movx a,@dptr
 181E: F4                    cpl a
 181F: 90 1A D1              mov dptr,#X_LASTM
 1822: F0                    movx @dptr,a
 1823: 90 16 00              mov dptr,#S_BASE        ; clear the surface state (
-1826: 7F 64                 mov r7,#(S_END - S_BASE)
+1826: 7F 69                 mov r7,#(S_END - S_BASE)
 1828: E4                    clr a
 1829: F0           ci_s:    movx @dptr,a
 182A: A3                    inc dptr
@@ -883,93 +896,93 @@
 1833: 22                    ret
                    
                    
-1AD4:                       .org 0x1AD4
+0C9E:                       .org 0x0C9E
                    ; block vol_set
                    ; set volume target for slot r1 (channel*2 + side) to r2:r3,
                    ; original EP4 command handler (0x012B..0x0202) does
                    vol_set:
-1AD4: E9                    mov a,r1
-1AD5: 23                    rl a
-1AD6: F9                    mov r1,a
-1AD7: 24 22                 add a,#0x22             ; current value at 0x1A22
-1AD9: F5 82                 mov dpl,a
-1ADB: 75 83 1A              mov dph,#0x1A
-1ADE: E0                    movx a,@dptr
-1ADF: FC                    mov r4,a
-1AE0: A3                    inc dptr
-1AE1: E0                    movx a,@dptr
-1AE2: FD                    mov r5,a
-1AE3: 6B                    xrl a,r3
-1AE4: 70 04                 jnz vs_ch
-1AE6: EC                    mov a,r4
-1AE7: 6A                    xrl a,r2
-1AE8: 60 3F                 jz vs_r
-1AEA: E9           vs_ch:   mov a,r1
-1AEB: 24 36                 add a,#0x36             ; target
-1AED: F5 82                 mov dpl,a
-1AEF: EA                    mov a,r2
-1AF0: F0                    movx @dptr,a
-1AF1: A3                    inc dptr
-1AF2: EB                    mov a,r3
-1AF3: F0                    movx @dptr,a
-1AF4: C3                    clr c                   ; r6:r7 = (new - old) >> 3,
-1AF5: EB                    mov a,r3
-1AF6: 9D                    subb a,r5
-1AF7: FF                    mov r7,a
-1AF8: EA                    mov a,r2
-1AF9: 9C                    subb a,r4
-1AFA: FE                    mov r6,a
-1AFB: 78 03                 mov r0,#3
-1AFD: 12 1B 2A              lcall asr16
-1B00: E9                    mov a,r1
-1B01: 24 AE                 add a,#0xAE             ; step
-1B03: F5 82                 mov dpl,a
-1B05: EE                    mov a,r6
-1B06: F0                    movx @dptr,a
-1B07: A3                    inc dptr
-1B08: EF                    mov a,r7
-1B09: F0                    movx @dptr,a
-1B0A: E9                    mov a,r1
-1B0B: 24 0E                 add a,#0x0E             ; next = old + step
-1B0D: F5 82                 mov dpl,a
-1B0F: ED                    mov a,r5
-1B10: 2F                    add a,r7
-1B11: F5 F0                 mov b,a
-1B13: EC                    mov a,r4
-1B14: 3E                    addc a,r6
-1B15: F0                    movx @dptr,a
-1B16: A3                    inc dptr
-1B17: E5 F0                 mov a,b
-1B19: F0                    movx @dptr,a
-1B1A: 78 02                 mov r0,#2               ; fine step = step >> 2, at
-1B1C: 12 1B 2A              lcall asr16
-1B1F: E9                    mov a,r1
-1B20: 24 9A                 add a,#0x9A
-1B22: F5 82                 mov dpl,a
-1B24: EE                    mov a,r6
-1B25: F0                    movx @dptr,a
-1B26: A3                    inc dptr
-1B27: EF                    mov a,r7
-1B28: F0                    movx @dptr,a
-1B29: 22           vs_r:    ret
+0C9E: E9                    mov a,r1
+0C9F: 23                    rl a
+0CA0: F9                    mov r1,a
+0CA1: 24 22                 add a,#0x22             ; current value at 0x1A22
+0CA3: F5 82                 mov dpl,a
+0CA5: 75 83 1A              mov dph,#0x1A
+0CA8: E0                    movx a,@dptr
+0CA9: FC                    mov r4,a
+0CAA: A3                    inc dptr
+0CAB: E0                    movx a,@dptr
+0CAC: FD                    mov r5,a
+0CAD: 6B                    xrl a,r3
+0CAE: 70 04                 jnz vs_ch
+0CB0: EC                    mov a,r4
+0CB1: 6A                    xrl a,r2
+0CB2: 60 3F                 jz vs_r
+0CB4: E9           vs_ch:   mov a,r1
+0CB5: 24 36                 add a,#0x36             ; target
+0CB7: F5 82                 mov dpl,a
+0CB9: EA                    mov a,r2
+0CBA: F0                    movx @dptr,a
+0CBB: A3                    inc dptr
+0CBC: EB                    mov a,r3
+0CBD: F0                    movx @dptr,a
+0CBE: C3                    clr c                   ; r6:r7 = (new - old) >> 3,
+0CBF: EB                    mov a,r3
+0CC0: 9D                    subb a,r5
+0CC1: FF                    mov r7,a
+0CC2: EA                    mov a,r2
+0CC3: 9C                    subb a,r4
+0CC4: FE                    mov r6,a
+0CC5: 78 03                 mov r0,#3
+0CC7: 12 0C F4              lcall asr16
+0CCA: E9                    mov a,r1
+0CCB: 24 AE                 add a,#0xAE             ; step
+0CCD: F5 82                 mov dpl,a
+0CCF: EE                    mov a,r6
+0CD0: F0                    movx @dptr,a
+0CD1: A3                    inc dptr
+0CD2: EF                    mov a,r7
+0CD3: F0                    movx @dptr,a
+0CD4: E9                    mov a,r1
+0CD5: 24 0E                 add a,#0x0E             ; next = old + step
+0CD7: F5 82                 mov dpl,a
+0CD9: ED                    mov a,r5
+0CDA: 2F                    add a,r7
+0CDB: F5 F0                 mov b,a
+0CDD: EC                    mov a,r4
+0CDE: 3E                    addc a,r6
+0CDF: F0                    movx @dptr,a
+0CE0: A3                    inc dptr
+0CE1: E5 F0                 mov a,b
+0CE3: F0                    movx @dptr,a
+0CE4: 78 02                 mov r0,#2               ; fine step = step >> 2, at
+0CE6: 12 0C F4              lcall asr16
+0CE9: E9                    mov a,r1
+0CEA: 24 9A                 add a,#0x9A
+0CEC: F5 82                 mov dpl,a
+0CEE: EE                    mov a,r6
+0CEF: F0                    movx @dptr,a
+0CF0: A3                    inc dptr
+0CF1: EF                    mov a,r7
+0CF2: F0                    movx @dptr,a
+0CF3: 22           vs_r:    ret
                    
-1B2A: EE           asr16:   mov a,r6
-1B2B: A2 E7                 mov c,acc.7
-1B2D: 13                    rrc a
-1B2E: FE                    mov r6,a
-1B2F: EF                    mov a,r7
-1B30: 13                    rrc a
-1B31: FF                    mov r7,a
-1B32: D8 F6                 djnz r0,asr16
-1B34: EE                    mov a,r6
-1B35: 4F                    orl a,r7
-1B36: 70 02                 jnz as_r
-1B38: 7F 01                 mov r7,#1
-1B3A: 22           as_r:    ret
+0CF4: EE           asr16:   mov a,r6
+0CF5: A2 E7                 mov c,acc.7
+0CF7: 13                    rrc a
+0CF8: FE                    mov r6,a
+0CF9: EF                    mov a,r7
+0CFA: 13                    rrc a
+0CFB: FF                    mov r7,a
+0CFC: D8 F6                 djnz r0,asr16
+0CFE: EE                    mov a,r6
+0CFF: 4F                    orl a,r7
+0D00: 70 02                 jnz as_r
+0D02: 7F 01                 mov r7,#1
+0D04: 22           as_r:    ret
                    
                    
                    
-0530:                       .org 0x0530
+06C7:                       .org 0x06C7
                    ; block midi_in
                    ; ==========================================================
                    ; UART byte -> USB-MIDI packet (replaces Tascam's 600-byte K
@@ -979,95 +992,95 @@
                    ;   +1 bytes collected  +2 bytes needed  +3..+5 message
                    ; ==========================================================
                    midi_in:
-0530: EF                    mov a,r7
-0531: 75 F0 06              mov b,#6
-0534: A4                    mul ab
-0535: 24 29                 add a,#0x29
-0537: F9                    mov r1,a
-0538: ED                    mov a,r5
-0539: FA                    mov r2,a
-053A: B4 F8 00              cjne a,#0xF8,mi_a
-053D: 40 0B        mi_a:    jc mi_b
-053F: FB                    mov r3,a                ; real-time: one packet, CI
-0540: 7D 0F                 mov r5,#0x0F
-0542: E4                    clr a
-0543: F5 78                 mov 0x78,a
-0545: F5 79                 mov 0x79,a
-0547: 02 17 A7              ljmp EMIT
-054A: B4 F0 08     mi_b:    cjne a,#0xF0,mi_c
-054D: F7                    mov @r1,a               ; sysex start
-054E: 09                    inc r1
-054F: 77 00                 mov @r1,#0
-0551: 19                    dec r1
-0552: 02 0B C4              ljmp mi_append
-0555: 30 E7 2E     mi_c:    jnb acc.7,mi_data
-0558: E7                    mov a,@r1               ; a status byte
-0559: B4 F0 0F              cjne a,#0xF0,mi_st
-055C: 77 00                 mov @r1,#0              ; it ends (F7) or aborts th
-055E: EA                    mov a,r2
-055F: B4 F7 09              cjne a,#0xF7,mi_st
-0562: 12 0B C4              lcall mi_append
-0565: 24 04                 add a,#4                ; CIN 5/6/7 = sysex ends wi
-0567: FD                    mov r5,a
-0568: 02 00 03              ljmp mi_emit
-056B: EA           mi_st:   mov a,r2
-056C: 12 0A 27              lcall mi_len
-056F: FC                    mov r4,a                ; bytes needed
-0570: EA                    mov a,r2
-0571: B4 F0 00              cjne a,#0xF0,mi_s1
-0574: 50 03        mi_s1:   jnc mi_s2
-0576: F7                    mov @r1,a               ; channel message: new runn
-0577: 80 02                 sjmp mi_s3
-0579: 77 00        mi_s2:   mov @r1,#0              ; system common cancels run
-057B: 12 0B BC     mi_s3:   lcall mi_start          ; n = 0, need = r4, then ap
-057E: BC 01 4D              cjne r4,#1,mi_ret
-0581: 7D 05                 mov r5,#0x05            ; one-byte system common (t
-0583: 02 00 03              ljmp mi_emit
+06C7: EF                    mov a,r7
+06C8: 75 F0 06              mov b,#6
+06CB: A4                    mul ab
+06CC: 24 29                 add a,#0x29
+06CE: F9                    mov r1,a
+06CF: ED                    mov a,r5
+06D0: FA                    mov r2,a
+06D1: B4 F8 00              cjne a,#0xF8,mi_a
+06D4: 40 0B        mi_a:    jc mi_b
+06D6: FB                    mov r3,a                ; real-time: one packet, CI
+06D7: 7D 0F                 mov r5,#0x0F
+06D9: E4                    clr a
+06DA: F5 78                 mov 0x78,a
+06DC: F5 79                 mov 0x79,a
+06DE: 02 17 A7              ljmp EMIT
+06E1: B4 F0 08     mi_b:    cjne a,#0xF0,mi_c
+06E4: F7                    mov @r1,a               ; sysex start
+06E5: 09                    inc r1
+06E6: 77 00                 mov @r1,#0
+06E8: 19                    dec r1
+06E9: 02 0B C4              ljmp mi_append
+06EC: 30 E7 2E     mi_c:    jnb acc.7,mi_data
+06EF: E7                    mov a,@r1               ; a status byte
+06F0: B4 F0 0F              cjne a,#0xF0,mi_st
+06F3: 77 00                 mov @r1,#0              ; it ends (F7) or aborts th
+06F5: EA                    mov a,r2
+06F6: B4 F7 09              cjne a,#0xF7,mi_st
+06F9: 12 0B C4              lcall mi_append
+06FC: 24 04                 add a,#4                ; CIN 5/6/7 = sysex ends wi
+06FE: FD                    mov r5,a
+06FF: 02 00 03              ljmp mi_emit
+0702: EA           mi_st:   mov a,r2
+0703: 12 19 09              lcall mi_len
+0706: FC                    mov r4,a                ; bytes needed
+0707: EA                    mov a,r2
+0708: B4 F0 00              cjne a,#0xF0,mi_s1
+070B: 50 03        mi_s1:   jnc mi_s2
+070D: F7                    mov @r1,a               ; channel message: new runn
+070E: 80 02                 sjmp mi_s3
+0710: 77 00        mi_s2:   mov @r1,#0              ; system common cancels run
+0712: 12 0B BC     mi_s3:   lcall mi_start          ; n = 0, need = r4, then ap
+0715: BC 01 4D              cjne r4,#1,mi_ret
+0718: 7D 05                 mov r5,#0x05            ; one-byte system common (t
+071A: 02 00 03              ljmp mi_emit
                    mi_data:
-0586: E7                    mov a,@r1
-0587: B4 F0 0B              cjne a,#0xF0,mi_d1
-058A: 12 0B C4              lcall mi_append         ; sysex data
-058D: B4 03 3E              cjne a,#3,mi_ret
-0590: 7D 04                 mov r5,#0x04
-0592: 02 00 03              ljmp mi_emit
-0595: 09           mi_d1:   inc r1
-0596: E7                    mov a,@r1
-0597: 19                    dec r1
-0598: 70 10                 jnz mi_d2
-059A: E7                    mov a,@r1               ; no message open: use runn
-059B: 30 E7 30              jnb acc.7,mi_ret
-059E: C0 02                 push 0x02
-05A0: FA                    mov r2,a
-05A1: 12 0A 27              lcall mi_len
-05A4: FC                    mov r4,a
-05A5: 12 0B BC              lcall mi_start
-05A8: D0 02                 pop 0x02
-05AA: 12 0B C4     mi_d2:   lcall mi_append
-05AD: FC                    mov r4,a
-05AE: 09                    inc r1
-05AF: 09                    inc r1
-05B0: E7                    mov a,@r1
-05B1: 19                    dec r1
-05B2: 19                    dec r1
-05B3: 6C                    xrl a,r4
-05B4: 70 18                 jnz mi_ret              ; not complete yet
-05B6: 09                    inc r1
-05B7: 09                    inc r1
-05B8: 09                    inc r1
-05B9: E7                    mov a,@r1               ; status
-05BA: 19                    dec r1
-05BB: 19                    dec r1
-05BC: 19                    dec r1
-05BD: B4 F0 00              cjne a,#0xF0,mi_d3
-05C0: 50 07        mi_d3:   jnc mi_d4
-05C2: C4                    swap a                  ; channel message: CIN = st
-05C3: 54 0F                 anl a,#0x0F
-05C5: FD                    mov r5,a
-05C6: 02 00 03              ljmp mi_emit
-05C9: EC           mi_d4:   mov a,r4                ; system common: CIN 2 or 3
-05CA: FD                    mov r5,a
-05CB: 02 00 03              ljmp mi_emit
-05CE: 22           mi_ret:  ret
+071D: E7                    mov a,@r1
+071E: B4 F0 0B              cjne a,#0xF0,mi_d1
+0721: 12 0B C4              lcall mi_append         ; sysex data
+0724: B4 03 3E              cjne a,#3,mi_ret
+0727: 7D 04                 mov r5,#0x04
+0729: 02 00 03              ljmp mi_emit
+072C: 09           mi_d1:   inc r1
+072D: E7                    mov a,@r1
+072E: 19                    dec r1
+072F: 70 10                 jnz mi_d2
+0731: E7                    mov a,@r1               ; no message open: use runn
+0732: 30 E7 30              jnb acc.7,mi_ret
+0735: C0 02                 push 0x02
+0737: FA                    mov r2,a
+0738: 12 19 09              lcall mi_len
+073B: FC                    mov r4,a
+073C: 12 0B BC              lcall mi_start
+073F: D0 02                 pop 0x02
+0741: 12 0B C4     mi_d2:   lcall mi_append
+0744: FC                    mov r4,a
+0745: 09                    inc r1
+0746: 09                    inc r1
+0747: E7                    mov a,@r1
+0748: 19                    dec r1
+0749: 19                    dec r1
+074A: 6C                    xrl a,r4
+074B: 70 18                 jnz mi_ret              ; not complete yet
+074D: 09                    inc r1
+074E: 09                    inc r1
+074F: 09                    inc r1
+0750: E7                    mov a,@r1               ; status
+0751: 19                    dec r1
+0752: 19                    dec r1
+0753: 19                    dec r1
+0754: B4 F0 00              cjne a,#0xF0,mi_d3
+0757: 50 07        mi_d3:   jnc mi_d4
+0759: C4                    swap a                  ; channel message: CIN = st
+075A: 54 0F                 anl a,#0x0F
+075C: FD                    mov r5,a
+075D: 02 00 03              ljmp mi_emit
+0760: EC           mi_d4:   mov a,r4                ; system common: CIN 2 or 3
+0761: FD                    mov r5,a
+0762: 02 00 03              ljmp mi_emit
+0765: 22           mi_ret:  ret
                    
                    
 0BBC:                       .org 0x0BBC
@@ -1100,27 +1113,27 @@
 0BD5: 22                    ret
                    
                    
-0A27:                       .org 0x0A27
+1909:                       .org 0x1909
                    ; block midi_len
                    ; message length for status A: 1, 2 or 3
-0A27: B4 F0 00     mi_len:  cjne a,#0xF0,ml_1
-0A2A: 50 0B        ml_1:    jnc ml_sys
-0A2C: 54 E0                 anl a,#0xE0
-0A2E: B4 C0 03              cjne a,#0xC0,ml_3
-0A31: 74 02                 mov a,#2
-0A33: 22                    ret
-0A34: 74 03        ml_3:    mov a,#3
-0A36: 22                    ret
-0A37: B4 F2 03     ml_sys:  cjne a,#0xF2,ml_4
-0A3A: 74 03                 mov a,#3
-0A3C: 22                    ret
-0A3D: B4 F1 02     ml_4:    cjne a,#0xF1,ml_5
-0A40: 80 03                 sjmp ml_2
-0A42: B4 F3 03     ml_5:    cjne a,#0xF3,ml_6
-0A45: 74 02        ml_2:    mov a,#2
-0A47: 22                    ret
-0A48: 74 01        ml_6:    mov a,#1
-0A4A: 22                    ret
+1909: B4 F0 00     mi_len:  cjne a,#0xF0,ml_1
+190C: 50 0B        ml_1:    jnc ml_sys
+190E: 54 E0                 anl a,#0xE0
+1910: B4 C0 03              cjne a,#0xC0,ml_3
+1913: 74 02                 mov a,#2
+1915: 22                    ret
+1916: 74 03        ml_3:    mov a,#3
+1918: 22                    ret
+1919: B4 F2 03     ml_sys:  cjne a,#0xF2,ml_4
+191C: 74 03                 mov a,#3
+191E: 22                    ret
+191F: B4 F1 02     ml_4:    cjne a,#0xF1,ml_5
+1922: 80 03                 sjmp ml_2
+1924: B4 F3 03     ml_5:    cjne a,#0xF3,ml_6
+1927: 74 02        ml_2:    mov a,#2
+1929: 22                    ret
+192A: 74 01        ml_6:    mov a,#1
+192C: 22                    ret
                    
                    
 0003:                       .org 0x0003
@@ -1149,7 +1162,7 @@
 001E: 02 17 A7              ljmp EMIT
                    
                    
-19F8:                       .org 0x19F8
+1988:                       .org 0x1988
                    ; block cab2
                    ; ==========================================================
                    ; EP6 OUT: called by Tascam's USB-MIDI OUT loop for every pa
@@ -1157,13 +1170,13 @@
                    ; for cables 0/1 (normal path), C=0 to skip the packet.
                    ; ==========================================================
                    cab2_hook:
-19F8: BB 02 04              cjne r3,#2,ch_r         ; C=1 if cable < 2
-19FB: 12 09 CA              lcall surf_host
-19FE: C3                    clr c
-19FF: 22           ch_r:    ret
+1988: BB 02 04              cjne r3,#2,ch_r         ; C=1 if cable < 2
+198B: 12 0D 3C              lcall surf_host
+198E: C3                    clr c
+198F: 22           ch_r:    ret
                    
                    
-06E0:                       .org 0x06E0
+0161:                       .org 0x0161
                    ; block surf_scan
                    ; ==========================================================
                    ; Surface report (IN4BUF, 21 bytes) -> Mackie Control on cab
@@ -1172,340 +1185,373 @@
                    ;   jog wheel   CC 0x3C relative, PAN knob: V-pot of the sel
                    ; ==========================================================
                    surf_scan:
-06E0: 90 16 60              mov dptr,#S_FLAGS
-06E3: E0                    movx a,@dptr
-06E4: 20 E7 06              jb acc.7,ss_go
-06E7: 44 80                 orl a,#0x80
-06E9: F0                    movx @dptr,a
-06EA: 02 07 4C              ljmp ss_copy            ; first report: just rememb
-06ED: 7F 00        ss_go:   mov r7,#0
-06EF: 12 13 80     ss_f:    lcall getno
-06F2: 60 07                 jz ss_fn
-06F4: C0 07                 push 0x07
-06F6: 12 17 58              lcall fader_moved
-06F9: D0 07                 pop 0x07
-06FB: 0F           ss_fn:   inc r7
-06FC: BF 08 F0              cjne r7,#8,ss_f
-06FF: 7F 09                 mov r7,#9               ; buttons: bytes 9..15, id 
-0701: 12 13 80     ss_b:    lcall getno
-0704: FD                    mov r5,a                ; changed bits
-0705: 60 2E                 jz ss_bn
-0707: 7C 00                 mov r4,#0
-0709: ED           ss_bb:   mov a,r5
-070A: 30 E0 1C              jnb acc.0,ss_bs
-070D: EF                    mov a,r7
-070E: C4                    swap a
-070F: 03                    rr a
-0710: 2C                    add a,r4
-0711: FB                    mov r3,a
-0712: EE                    mov a,r6
-0713: A2 E0                 mov c,acc.0             ; C = pressed
-0715: EB                    mov a,r3
-0716: C0 04                 push 0x04
-0718: C0 05                 push 0x05
-071A: C0 06                 push 0x06
-071C: C0 07                 push 0x07
-071E: 12 0C 9E              lcall button
-0721: D0 07                 pop 0x07
-0723: D0 06                 pop 0x06
-0725: D0 05                 pop 0x05
-0727: D0 04                 pop 0x04
-0729: ED           ss_bs:   mov a,r5
-072A: C3                    clr c
-072B: 13                    rrc a
-072C: FD                    mov r5,a
-072D: EE                    mov a,r6
-072E: C3                    clr c
-072F: 13                    rrc a
-0730: FE                    mov r6,a
-0731: 0C                    inc r4
-0732: BC 08 D4              cjne r4,#8,ss_bb
-0735: 0F           ss_bn:   inc r7
-0736: BF 10 C8              cjne r7,#16,ss_b
-0739: 7C 3C                 mov r4,#0x3C            ; jog wheel
-073B: 7F 14                 mov r7,#20
-073D: 12 19 09              lcall wheel
-0740: 90 16 61              mov dptr,#S_SEL         ; PAN knob -> V-pot of the 
-0743: E0                    movx a,@dptr
-0744: 24 10                 add a,#0x10
-0746: FC                    mov r4,a
-0747: 7F 13                 mov r7,#19
-0749: 12 19 09              lcall wheel
+0161: 90 16 60              mov dptr,#S_FLAGS
+0164: E0                    movx a,@dptr
+0165: 20 E7 06              jb acc.7,ss_go
+0168: 44 80                 orl a,#0x80
+016A: F0                    movx @dptr,a
+016B: 02 01 E6              ljmp ss_copy            ; first report: just rememb
+016E: 7F 00        ss_go:   mov r7,#0
+0170: 12 19 75     ss_f:    lcall getno
+0173: 60 07                 jz ss_fn
+0175: C0 07                 push 0x07
+0177: 12 0E 02              lcall fader_moved
+017A: D0 07                 pop 0x07
+017C: 0F           ss_fn:   inc r7
+017D: BF 08 F0              cjne r7,#8,ss_f
+0180: 7F 09                 mov r7,#9               ; buttons: bytes 9..15, id 
+0182: 12 19 75     ss_b:    lcall getno
+0185: FD                    mov r5,a                ; changed bits
+0186: 60 2E                 jz ss_bn
+0188: 7C 00                 mov r4,#0
+018A: ED           ss_bb:   mov a,r5
+018B: 30 E0 1C              jnb acc.0,ss_bs
+018E: EF                    mov a,r7
+018F: C4                    swap a
+0190: 03                    rr a
+0191: 2C                    add a,r4
+0192: FB                    mov r3,a
+0193: EE                    mov a,r6
+0194: A2 E0                 mov c,acc.0             ; C = pressed
+0196: EB                    mov a,r3
+0197: C0 04                 push 0x04
+0199: C0 05                 push 0x05
+019B: C0 06                 push 0x06
+019D: C0 07                 push 0x07
+019F: 12 08 19              lcall button
+01A2: D0 07                 pop 0x07
+01A4: D0 06                 pop 0x06
+01A6: D0 05                 pop 0x05
+01A8: D0 04                 pop 0x04
+01AA: ED           ss_bs:   mov a,r5
+01AB: C3                    clr c
+01AC: 13                    rrc a
+01AD: FD                    mov r5,a
+01AE: EE                    mov a,r6
+01AF: C3                    clr c
+01B0: 13                    rrc a
+01B1: FE                    mov r6,a
+01B2: 0C                    inc r4
+01B3: BC 08 D4              cjne r4,#8,ss_bb
+01B6: 0F           ss_bn:   inc r7
+01B7: BF 10 C8              cjne r7,#16,ss_b
+01BA: 7B B0                 mov r3,#0xB0
+01BC: 7C 3C                 mov r4,#0x3C            ; jog wheel
+01BE: 7F 14                 mov r7,#20
+01C0: 12 0A 99              lcall wheel
+01C3: 90 16 61              mov dptr,#S_SEL         ; PAN knob -> V-pot of the 
+01C6: E0                    movx a,@dptr
+01C7: 24 10                 add a,#0x10
+01C9: FC                    mov r4,a
+01CA: 7F 13                 mov r7,#19
+01CC: 12 0A 99              lcall wheel
+01CF: 7B BF                 mov r3,#0xBF            ; EQ GAIN/FREQ/Q -> CC 16/1
+01D1: 7C 10                 mov r4,#16
+01D3: 7F 10                 mov r7,#16
+01D5: 12 0A 99              lcall wheel
+01D8: 7C 11                 mov r4,#17
+01DA: 7F 11                 mov r7,#17
+01DC: 12 0A 99              lcall wheel
+01DF: 7C 12                 mov r4,#18
+01E1: 7F 12                 mov r7,#18
+01E3: 12 0A 99              lcall wheel
                    ss_copy:
-074C: C0 92                 push MPAGE
-074E: 75 92 7D              mov MPAGE,#(IN4BUF >> 8)
-0751: 78 00                 mov r0,#0
-0753: 90 16 00              mov dptr,#S_PREV
-0756: 7F 15                 mov r7,#21
-0758: E2           sc_1:    movx a,@r0
-0759: F0                    movx @dptr,a
-075A: 08                    inc r0
-075B: A3                    inc dptr
-075C: DF FA                 djnz r7,sc_1
-075E: D0 92                 pop MPAGE
-0760: 22                    ret
+01E6: C0 92                 push MPAGE
+01E8: 75 92 7D              mov MPAGE,#(IN4BUF >> 8)
+01EB: 78 00                 mov r0,#0
+01ED: 90 16 00              mov dptr,#S_PREV
+01F0: 7F 15                 mov r7,#21
+01F2: E2           sc_1:    movx a,@r0
+01F3: F0                    movx @dptr,a
+01F4: 08                    inc r0
+01F5: A3                    inc dptr
+01F6: DF FA                 djnz r7,sc_1
+01F8: D0 92                 pop MPAGE
+01FA: 22                    ret
                    
                    
-1909:                       .org 0x1909
+0A99:                       .org 0x0A99
                    ; block wheel
-                   ; relative encoder: byte r7 of the report, CC number r4.
+                   ; relative encoder: byte r7 of the report, status r3 (kept),
                    ; Mackie encoding: 0x01..0x3F clockwise, 0x41..0x7F anticloc
-1909: 12 13 80     wheel:   lcall getno
-190C: EE                    mov a,r6
-190D: C3                    clr c
-190E: 9D                    subb a,r5
-190F: 60 1D                 jz wh_r
-1911: 20 E7 09              jb acc.7,wh_n
-1914: B4 40 00              cjne a,#64,wh_1
-1917: 40 0F        wh_1:    jc wh_ok
-1919: 74 3F                 mov a,#63
-191B: 80 0B                 sjmp wh_ok
-191D: F4           wh_n:    cpl a
-191E: 04                    inc a
-191F: B4 40 00              cjne a,#64,wh_2
-1922: 40 02        wh_2:    jc wh_3
-1924: 74 3F                 mov a,#63
-1926: 44 40        wh_3:    orl a,#0x40
-1928: FD           wh_ok:   mov r5,a
-1929: 7B B0                 mov r3,#0xB0
-192B: 02 09 FF              ljmp queue
-192E: 22           wh_r:    ret
+0A99: 12 19 75     wheel:   lcall getno
+0A9C: EE                    mov a,r6
+0A9D: C3                    clr c
+0A9E: 9D                    subb a,r5
+0A9F: 60 1B                 jz wh_r
+0AA1: 20 E7 09              jb acc.7,wh_n
+0AA4: B4 40 00              cjne a,#64,wh_1
+0AA7: 40 0F        wh_1:    jc wh_ok
+0AA9: 74 3F                 mov a,#63
+0AAB: 80 0B                 sjmp wh_ok
+0AAD: F4           wh_n:    cpl a
+0AAE: 04                    inc a
+0AAF: B4 40 00              cjne a,#64,wh_2
+0AB2: 40 02        wh_2:    jc wh_3
+0AB4: 74 3F                 mov a,#63
+0AB6: 44 40        wh_3:    orl a,#0x40
+0AB8: FD           wh_ok:   mov r5,a
+0AB9: 02 14 C8              ljmp queue
+0ABC: 22           wh_r:    ret
                    
                    
-1380:                       .org 0x1380
+1975:                       .org 0x1975
                    ; block getno
                    ; report byte r7: r6 = new value, r5 = previous, A = r5 ^ r6
-1380: 8F 82        getno:   mov dpl,r7
-1382: 75 83 7D              mov dph,#(IN4BUF >> 8)
-1385: E0                    movx a,@dptr
-1386: FE                    mov r6,a
-1387: EF                    mov a,r7
-1388: 24 00                 add a,#(S_PREV & 0xFF)
-138A: F5 82                 mov dpl,a
-138C: 75 83 16              mov dph,#(S_PREV >> 8)
-138F: E0                    movx a,@dptr
-1390: FD                    mov r5,a
-1391: 6E                    xrl a,r6
-1392: 22                    ret
+1975: 8F 82        getno:   mov dpl,r7
+1977: 75 83 7D              mov dph,#(IN4BUF >> 8)
+197A: E0                    movx a,@dptr
+197B: FE                    mov r6,a
+197C: EF                    mov a,r7
+197D: 24 00                 add a,#(S_PREV & 0xFF)
+197F: F5 82                 mov dpl,a
+1981: 75 83 16              mov dph,#(S_PREV >> 8)
+1984: E0                    movx a,@dptr
+1985: FD                    mov r5,a
+1986: 6E                    xrl a,r6
+1987: 22                    ret
                    
                    
-1758:                       .org 0x1758
+0E02:                       .org 0x0E02
                    ; block fader
                    ; fader r7 moved from r5 to r6 (8-bit). Sends pitch bend, un
                    ; hasn't yet reached the DAW's current value (after a bank c
                    ; then it stays silent until it crosses that value, so level
                    fader_moved:
-1758: 90 16 63              mov dptr,#S_TICK
-175B: E0                    movx a,@dptr
-175C: FC                    mov r4,a
-175D: EF                    mov a,r7
-175E: 24 4F                 add a,#(S_TMOV & 0xFF)
-1760: F5 82                 mov dpl,a
-1762: 75 83 16              mov dph,#(S_TMOV >> 8)
-1765: EC                    mov a,r4
-1766: F0                    movx @dptr,a
-1767: EF                    mov a,r7
-1768: 12 00 26              lcall bitmask
-176B: FA                    mov r2,a
-176C: 90 16 62              mov dptr,#S_PICK
-176F: E0                    movx a,@dptr
-1770: FB                    mov r3,a
-1771: 5A                    anl a,r2
-1772: 70 22                 jnz fm_send
-1774: EF                    mov a,r7
-1775: 24 47                 add a,#(S_DAW & 0xFF)
-1777: F5 82                 mov dpl,a
-1779: 75 83 16              mov dph,#(S_DAW >> 8)
-177C: E0                    movx a,@dptr
-177D: FC                    mov r4,a                ; DAW value
-177E: 6E                    xrl a,r6
-177F: 60 0F                 jz fm_pick              ; landed on it
-1781: C3                    clr c
-1782: ED                    mov a,r5
-1783: 9C                    subb a,r4               ; C = old < daw
-1784: E4                    clr a
-1785: 33                    rlc a
-1786: F9                    mov r1,a
-1787: C3                    clr c
-1788: EE                    mov a,r6
-1789: 9C                    subb a,r4               ; C = new < daw
-178A: E4                    clr a
-178B: 33                    rlc a
-178C: 69                    xrl a,r1
-178D: 70 01                 jnz fm_pick             ; crossed it
-178F: 22                    ret
+0E02: 90 16 60              mov dptr,#S_FLAGS       ; INPUT MONITOR mode: fader
+0E05: E0                    movx a,@dptr
+0E06: 30 E1 12              jnb acc.1,fm_daw
+0E09: EF                    mov a,r7
+0E0A: 24 FC                 add a,#(256 - 4)
+0E0C: 40 0D                 jc fm_daw
+0E0E: EF                    mov a,r7
+0E0F: 24 64                 add a,#(S_MLEV & 0xFF)
+0E11: F5 82                 mov dpl,a
+0E13: 75 83 16              mov dph,#(S_MLEV >> 8)
+0E16: EE                    mov a,r6
+0E17: F0                    movx @dptr,a
+0E18: 02 09 4E              ljmp mon_apply
+0E1B: 90 16 63     fm_daw:  mov dptr,#S_TICK
+0E1E: E0                    movx a,@dptr
+0E1F: FC                    mov r4,a
+0E20: EF                    mov a,r7
+0E21: 24 4F                 add a,#(S_TMOV & 0xFF)
+0E23: F5 82                 mov dpl,a
+0E25: 75 83 16              mov dph,#(S_TMOV >> 8)
+0E28: EC                    mov a,r4
+0E29: F0                    movx @dptr,a
+0E2A: EF                    mov a,r7
+0E2B: 12 00 26              lcall bitmask
+0E2E: FA                    mov r2,a
+0E2F: 90 16 62              mov dptr,#S_PICK
+0E32: E0                    movx a,@dptr
+0E33: FB                    mov r3,a
+0E34: 5A                    anl a,r2
+0E35: 70 22                 jnz fm_send
+0E37: EF                    mov a,r7
+0E38: 24 47                 add a,#(S_DAW & 0xFF)
+0E3A: F5 82                 mov dpl,a
+0E3C: 75 83 16              mov dph,#(S_DAW >> 8)
+0E3F: E0                    movx a,@dptr
+0E40: FC                    mov r4,a                ; DAW value
+0E41: 6E                    xrl a,r6
+0E42: 60 0F                 jz fm_pick              ; landed on it
+0E44: C3                    clr c
+0E45: ED                    mov a,r5
+0E46: 9C                    subb a,r4               ; C = old < daw
+0E47: E4                    clr a
+0E48: 33                    rlc a
+0E49: F9                    mov r1,a
+0E4A: C3                    clr c
+0E4B: EE                    mov a,r6
+0E4C: 9C                    subb a,r4               ; C = new < daw
+0E4D: E4                    clr a
+0E4E: 33                    rlc a
+0E4F: 69                    xrl a,r1
+0E50: 70 01                 jnz fm_pick             ; crossed it
+0E52: 22                    ret
                    fm_pick:
-1790: EB                    mov a,r3
-1791: 4A                    orl a,r2
-1792: 90 16 62              mov dptr,#S_PICK
-1795: F0                    movx @dptr,a
+0E53: EB                    mov a,r3
+0E54: 4A                    orl a,r2
+0E55: 90 16 62              mov dptr,#S_PICK
+0E58: F0                    movx @dptr,a
                    fm_send:
-1796: EF                    mov a,r7
-1797: 44 E0                 orl a,#0xE0
-1799: FB                    mov r3,a
-179A: EE                    mov a,r6
-179B: 03                    rr a
-179C: 03                    rr a
-179D: 54 7F                 anl a,#0x7F
-179F: FC                    mov r4,a                ; LSB = (v & 1) << 6 | v >>
-17A0: EE                    mov a,r6
-17A1: C3                    clr c
-17A2: 13                    rrc a
-17A3: FD                    mov r5,a                ; MSB
-17A4: 02 09 FF              ljmp queue
+0E59: EF                    mov a,r7
+0E5A: 44 E0                 orl a,#0xE0
+0E5C: FB                    mov r3,a
+0E5D: EE                    mov a,r6
+0E5E: 03                    rr a
+0E5F: 03                    rr a
+0E60: 54 7F                 anl a,#0x7F
+0E62: FC                    mov r4,a                ; LSB = (v & 1) << 6 | v >>
+0E63: EE                    mov a,r6
+0E64: C3                    clr c
+0E65: 13                    rrc a
+0E66: FD                    mov r5,a                ; MSB
+0E67: 02 14 C8              ljmp queue
                    
                    
-08B4:                       .org 0x08B4
+1758:                       .org 0x1758
                    ; block daw_fader
                    ; DAW sent pitch bend for fader r7: r4 = LSB, r5 = MSB
                    daw_fader:
-08B4: EC                    mov a,r4
-08B5: 23                    rl a
-08B6: 23                    rl a
-08B7: 54 01                 anl a,#0x01
-08B9: FB                    mov r3,a
-08BA: ED                    mov a,r5
-08BB: 23                    rl a
-08BC: 54 FE                 anl a,#0xFE
-08BE: 4B                    orl a,r3
-08BF: FE                    mov r6,a                ; 8-bit position
-08C0: 90 16 63              mov dptr,#S_TICK        ; ignore echoes while the f
-08C3: E0                    movx a,@dptr
-08C4: FB                    mov r3,a
-08C5: EF                    mov a,r7
-08C6: 24 4F                 add a,#(S_TMOV & 0xFF)
-08C8: F5 82                 mov dpl,a
-08CA: 75 83 16              mov dph,#(S_TMOV >> 8)
-08CD: E0                    movx a,@dptr
-08CE: CB                    xch a,r3
-08CF: C3                    clr c
-08D0: 9B                    subb a,r3               ; ticks since last touched
-08D1: C3                    clr c
-08D2: 94 10                 subb a,#16              ; 256 ms
-08D4: 40 2B                 jc df_r
-08D6: EF                    mov a,r7
-08D7: 24 47                 add a,#(S_DAW & 0xFF)
-08D9: F5 82                 mov dpl,a
-08DB: 75 83 16              mov dph,#(S_DAW >> 8)
-08DE: EE                    mov a,r6
-08DF: F0                    movx @dptr,a
-08E0: EF                    mov a,r7
-08E1: 24 00                 add a,#(S_PREV & 0xFF)
-08E3: F5 82                 mov dpl,a
-08E5: 75 83 16              mov dph,#(S_PREV >> 8)
-08E8: E0                    movx a,@dptr            ; physical position
-08E9: C3                    clr c
-08EA: 9E                    subb a,r6
-08EB: 50 02                 jnc df_p
-08ED: F4                    cpl a
-08EE: 04                    inc a
-08EF: FB           df_p:    mov r3,a                ; |physical - DAW|
-08F0: EF                    mov a,r7
-08F1: 12 00 26              lcall bitmask
-08F4: FA                    mov r2,a
-08F5: 90 16 62              mov dptr,#S_PICK
-08F8: E0                    movx a,@dptr
-08F9: 4A                    orl a,r2
-08FA: BB 04 00              cjne r3,#4,df_c
-08FD: 40 01        df_c:    jc df_w                 ; close enough: stays live
-08FF: 6A                    xrl a,r2                ; far: wait for the fader t
-0900: F0           df_w:    movx @dptr,a
-0901: 22           df_r:    ret
+1758: EC                    mov a,r4
+1759: 23                    rl a
+175A: 23                    rl a
+175B: 54 01                 anl a,#0x01
+175D: FB                    mov r3,a
+175E: ED                    mov a,r5
+175F: 23                    rl a
+1760: 54 FE                 anl a,#0xFE
+1762: 4B                    orl a,r3
+1763: FE                    mov r6,a                ; 8-bit position
+1764: 90 16 63              mov dptr,#S_TICK        ; ignore echoes while the f
+1767: E0                    movx a,@dptr
+1768: FB                    mov r3,a
+1769: EF                    mov a,r7
+176A: 24 4F                 add a,#(S_TMOV & 0xFF)
+176C: F5 82                 mov dpl,a
+176E: 75 83 16              mov dph,#(S_TMOV >> 8)
+1771: E0                    movx a,@dptr
+1772: CB                    xch a,r3
+1773: C3                    clr c
+1774: 9B                    subb a,r3               ; ticks since last touched
+1775: C3                    clr c
+1776: 94 10                 subb a,#16              ; 256 ms
+1778: 40 2B                 jc df_r
+177A: EF                    mov a,r7
+177B: 24 47                 add a,#(S_DAW & 0xFF)
+177D: F5 82                 mov dpl,a
+177F: 75 83 16              mov dph,#(S_DAW >> 8)
+1782: EE                    mov a,r6
+1783: F0                    movx @dptr,a
+1784: EF                    mov a,r7
+1785: 24 00                 add a,#(S_PREV & 0xFF)
+1787: F5 82                 mov dpl,a
+1789: 75 83 16              mov dph,#(S_PREV >> 8)
+178C: E0                    movx a,@dptr            ; physical position
+178D: C3                    clr c
+178E: 9E                    subb a,r6
+178F: 50 02                 jnc df_p
+1791: F4                    cpl a
+1792: 04                    inc a
+1793: FB           df_p:    mov r3,a                ; |physical - DAW|
+1794: EF                    mov a,r7
+1795: 12 00 26              lcall bitmask
+1798: FA                    mov r2,a
+1799: 90 16 62              mov dptr,#S_PICK
+179C: E0                    movx a,@dptr
+179D: 4A                    orl a,r2
+179E: BB 04 00              cjne r3,#4,df_c
+17A1: 40 01        df_c:    jc df_w                 ; close enough: stays live
+17A3: 6A                    xrl a,r2                ; far: wait for the fader t
+17A4: F0           df_w:    movx @dptr,a
+17A5: 22           df_r:    ret
                    
                    
-0C9E:                       .org 0x0C9E
+0819:                       .org 0x0819
                    ; block button
                    ; button id A (72..127), C = pressed
-0C9E: FE           button:  mov r6,a
-0C9F: E4                    clr a
-0CA0: 33                    rlc a
-0CA1: FD                    mov r5,a                ; 1 = pressed
-0CA2: EE                    mov a,r6
-0CA3: B4 4D 0D              cjne a,#77,bt_1         ; SOLO: MUTE row switches t
-0CA6: ED                    mov a,r5
-0CA7: 60 0D                 jz bt_r
-0CA9: 90 16 60              mov dptr,#S_FLAGS
-0CAC: E0                    movx a,@dptr
-0CAD: 64 01                 xrl a,#0x01
-0CAF: F0                    movx @dptr,a
-0CB0: 02 0B 14              ljmp mute_row
-0CB3: B4 4E 01     bt_1:    cjne a,#78,bt_2         ; REC: modifier for SELECT,
-0CB6: 22           bt_r:    ret
-0CB7: 24 A0        bt_2:    add a,#(256 - 96)       ; SELECT 96..103, MUTE 104.
-0CB9: 50 34                 jnc bt_tab
-0CBB: B4 10 00              cjne a,#16,bt_3
-0CBE: 50 2F        bt_3:    jnc bt_tab
-0CC0: FC                    mov r4,a
-0CC1: 54 07                 anl a,#0x07
-0CC3: CC                    xch a,r4                ; r4 = track 0..7
-0CC4: 20 E3 17              jb acc.3,bt_mute
-0CC7: ED                    mov a,r5
-0CC8: 60 05                 jz bt_s1
-0CCA: EC                    mov a,r4
-0CCB: 90 16 61              mov dptr,#S_SEL
-0CCE: F0                    movx @dptr,a
-0CCF: 90 7D 09     bt_s1:   mov dptr,#(IN4BUF + 9)  ; REC held? (id 78 = byte 9
-0CD2: E0                    movx a,@dptr
-0CD3: 20 E6 05              jb acc.6,bt_arm
-0CD6: EC                    mov a,r4
-0CD7: 24 18                 add a,#0x18             ; SELECT
-0CD9: 80 1F                 sjmp bt_note
-0CDB: EC           bt_arm:  mov a,r4                ; REC ARM
-0CDC: 80 1C                 sjmp bt_note
+0819: FE           button:  mov r6,a
+081A: E4                    clr a
+081B: 33                    rlc a
+081C: FD                    mov r5,a                ; 1 = pressed
+081D: EE                    mov a,r6
+081E: B4 4D 0D              cjne a,#77,bt_1         ; SOLO: MUTE row switches t
+0821: ED                    mov a,r5
+0822: 60 16                 jz bt_r
+0824: 90 16 60              mov dptr,#S_FLAGS
+0827: E0                    movx a,@dptr
+0828: 64 01                 xrl a,#0x01
+082A: F0                    movx @dptr,a
+082B: 02 00 46              ljmp mute_row
+082E: B4 50 06     bt_1:    cjne a,#80,bt_1b        ; INPUT MONITOR: local mode
+0831: ED                    mov a,r5
+0832: 60 06                 jz bt_r
+0834: 02 09 28              ljmp mon_toggle
+0837: B4 4E 01     bt_1b:   cjne a,#78,bt_2         ; REC: modifier for SELECT,
+083A: 22           bt_r:    ret
+083B: 24 A0        bt_2:    add a,#(256 - 96)       ; SELECT 96..103, MUTE 104.
+083D: 50 42                 jnc bt_tab
+083F: B4 10 00              cjne a,#16,bt_3
+0842: 50 3D        bt_3:    jnc bt_tab
+0844: FC                    mov r4,a
+0845: 54 07                 anl a,#0x07
+0847: CC                    xch a,r4                ; r4 = track 0..7
+0848: 20 E3 17              jb acc.3,bt_mute
+084B: ED                    mov a,r5
+084C: 60 05                 jz bt_s1
+084E: EC                    mov a,r4
+084F: 90 16 61              mov dptr,#S_SEL
+0852: F0                    movx @dptr,a
+0853: 90 7D 09     bt_s1:   mov dptr,#(IN4BUF + 9)  ; REC held? (id 78 = byte 9
+0856: E0                    movx a,@dptr
+0857: 20 E6 05              jb acc.6,bt_arm
+085A: EC                    mov a,r4
+085B: 24 18                 add a,#0x18             ; SELECT
+085D: 80 2D                 sjmp bt_note
+085F: EC           bt_arm:  mov a,r4                ; REC ARM
+0860: 80 2A                 sjmp bt_note
                    bt_mute:
-0CDE: 90 16 60              mov dptr,#S_FLAGS
-0CE1: E0                    movx a,@dptr
-0CE2: 20 E0 05              jb acc.0,bt_solo
-0CE5: EC                    mov a,r4
-0CE6: 24 10                 add a,#0x10             ; MUTE
-0CE8: 80 10                 sjmp bt_note
+0862: 90 16 60              mov dptr,#S_FLAGS
+0865: E0                    movx a,@dptr
+0866: 30 E1 0B              jnb acc.1,bt_m2         ; INPUT MONITOR mode: MUTE 
+0869: BC 04 00              cjne r4,#4,bt_m1
+086C: 50 06        bt_m1:   jnc bt_m2
+086E: ED                    mov a,r5
+086F: 60 C9                 jz bt_r
+0871: 02 09 3C              ljmp mon_mute
+0874: 20 E0 05     bt_m2:   jb acc.0,bt_solo
+0877: EC                    mov a,r4
+0878: 24 10                 add a,#0x10             ; MUTE
+087A: 80 10                 sjmp bt_note
                    bt_solo:
-0CEA: EC                    mov a,r4
-0CEB: 24 08                 add a,#0x08             ; SOLO
-0CED: 80 0B                 sjmp bt_note
-0CEF: EE           bt_tab:  mov a,r6
-0CF0: 24 B8                 add a,#(256 - 72)
-0CF2: 90 0D 3C              mov dptr,#btntab
-0CF5: 93                    movc a,@a+dptr
-0CF6: B4 FF 01              cjne a,#0xFF,bt_note
-0CF9: 22                    ret
+087C: EC                    mov a,r4
+087D: 24 08                 add a,#0x08             ; SOLO
+087F: 80 0B                 sjmp bt_note
+0881: EE           bt_tab:  mov a,r6
+0882: 24 B8                 add a,#(256 - 72)
+0884: 90 02 3B              mov dptr,#btntab
+0887: 93                    movc a,@a+dptr
+0888: B4 FF 01              cjne a,#0xFF,bt_note
+088B: 22                    ret
                    bt_note:
-0CFA: FC                    mov r4,a
-0CFB: 7B 90                 mov r3,#0x90
-0CFD: ED                    mov a,r5
-0CFE: 60 02                 jz bt_off
-0D00: 74 7F                 mov a,#0x7F
-0D02: FD           bt_off:  mov r5,a
-0D03: 02 09 FF              ljmp queue
+088C: FC                    mov r4,a
+088D: 7B 90                 mov r3,#0x90
+088F: ED                    mov a,r5
+0890: 60 02                 jz bt_off
+0892: 74 7F                 mov a,#0x7F
+0894: FD           bt_off:  mov r5,a
+0895: 02 14 C8              ljmp queue
+                   
+                   
+023B:                       .org 0x023B
+                   ; block btntab
+                   ; Mackie note for each button id 72..127 (0xFF: not sent)
+023B: 5F 5E 5D 5C 
+      5B FF FF 46 
+                   btntab:  .db 0x5F,0x5E,0x5D,0x5C,0x5B,0xFF,0xFF,0x46   ; 72 
+0243: FF 2E 2F 30 
+      31 54 FF FF 
+                            .db 0xFF,0x2E,0x2F,0x30,0x31,0x54,0xFF,0xFF   ; 80 
+024B: FF FF 4A 4B 
+      4D 4E FF FF 
+                            .db 0xFF,0xFF,0x4A,0x4B,0x4D,0x4E,0xFF,0xFF   ; 88 
+0253: FF FF FF FF 
+      FF FF FF FF 
+                            .db 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF   ; 96 
+025B: FF FF FF FF 
+      FF FF FF FF 
+                            .db 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF   ; 104
+0263: FF FF FF FF 
+      FF FF FF FF 
+                            .db 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF   ; 112
+026B: 59 65 64 36 
+      37 50 51 56 
+                            .db 0x59,0x65,0x64,0x36,0x37,0x50,0x51,0x56   ; 120
                    
                    
 0D3C:                       .org 0x0D3C
-                   ; block btntab
-                   ; Mackie note for each button id 72..127 (0xFF: not sent)
-0D3C: 5F 5E 5D 5C 
-      5B FF FF 46 
-                   btntab:  .db 0x5F,0x5E,0x5D,0x5C,0x5B,0xFF,0xFF,0x46   ; 72 
-0D44: FF 2E 2F 30 
-      31 54 FF FF 
-                            .db 0xFF,0x2E,0x2F,0x30,0x31,0x54,0xFF,0xFF   ; 80 
-0D4C: FF FF 4A 4B 
-      4D 4E FF FF 
-                            .db 0xFF,0xFF,0x4A,0x4B,0x4D,0x4E,0xFF,0xFF   ; 88 
-0D54: FF FF FF FF 
-      FF FF FF FF 
-                            .db 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF   ; 96 
-0D5C: FF FF FF FF 
-      FF FF FF FF 
-                            .db 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF   ; 104
-0D64: FF FF FF FF 
-      FF FF FF FF 
-                            .db 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF   ; 112
-0D6C: 39 3A 3B 3C 
-      3D 36 37 38 
-                            .db 0x39,0x3A,0x3B,0x3C,0x3D,0x36,0x37,0x38   ; 120
-                   
-                   
-09CA:                       .org 0x09CA
                    ; block host
                    ; ==========================================================
                    ; Mackie Control from the DAW (cable 2): LEDs and fader posi
@@ -1513,180 +1559,191 @@
                    ; Sysex (display/timecode), CCs (V-pot rings) and meters are
                    ; ==========================================================
                    surf_host:
-09CA: 30 06 31              jnb B_CLASS,sh_r
-09CD: EC                    mov a,r4
-09CE: 54 0F                 anl a,#0x0F
-09D0: FF                    mov r7,a                ; CIN
-09D1: EE                    mov a,r6
-09D2: FB                    mov r3,a                ; status
-09D3: AC 69                 mov r4,0x69
-09D5: EA                    mov a,r2
-09D6: FD                    mov r5,a
-09D7: BF 0E 0B              cjne r7,#0x0E,sh_n
-09DA: EB                    mov a,r3                ; pitch bend: fader positio
-09DB: 54 0F                 anl a,#0x0F
-09DD: FF                    mov r7,a
-09DE: 24 F8                 add a,#(256 - 8)
-09E0: 40 1C                 jc sh_r                 ; ch 9 = master: hardware l
-09E2: 02 08 B4              ljmp daw_fader
-09E5: BF 09 06     sh_n:    cjne r7,#0x09,sh_off
-09E8: ED                    mov a,r5
-09E9: 70 09                 jnz sh_on
-09EB: C3                    clr c
-09EC: 80 07                 sjmp sh_note
-09EE: BF 08 0D     sh_off:  cjne r7,#0x08,sh_r
-09F1: C3                    clr c
-09F2: 80 01                 sjmp sh_note
-09F4: D3           sh_on:   setb c
+0D3C: 30 06 31              jnb B_CLASS,sh_r
+0D3F: EC                    mov a,r4
+0D40: 54 0F                 anl a,#0x0F
+0D42: FF                    mov r7,a                ; CIN
+0D43: EE                    mov a,r6
+0D44: FB                    mov r3,a                ; status
+0D45: AC 69                 mov r4,0x69
+0D47: EA                    mov a,r2
+0D48: FD                    mov r5,a
+0D49: BF 0E 0B              cjne r7,#0x0E,sh_n
+0D4C: EB                    mov a,r3                ; pitch bend: fader positio
+0D4D: 54 0F                 anl a,#0x0F
+0D4F: FF                    mov r7,a
+0D50: 24 F8                 add a,#(256 - 8)
+0D52: 40 1C                 jc sh_r                 ; ch 9 = master: hardware l
+0D54: 02 17 58              ljmp daw_fader
+0D57: BF 09 06     sh_n:    cjne r7,#0x09,sh_off
+0D5A: ED                    mov a,r5
+0D5B: 70 09                 jnz sh_on
+0D5D: C3                    clr c
+0D5E: 80 07                 sjmp sh_note
+0D60: BF 08 0D     sh_off:  cjne r7,#0x08,sh_r
+0D63: C3                    clr c
+0D64: 80 01                 sjmp sh_note
+0D66: D3           sh_on:   setb c
                    sh_note:
-09F5: EB                    mov a,r3
-09F6: 54 0F                 anl a,#0x0F
-09F8: 70 04                 jnz sh_r                ; Mackie LEDs are on channe
-09FA: EC                    mov a,r4
-09FB: 02 08 52              ljmp mcu_led
-09FE: 22           sh_r:    ret
+0D67: EB                    mov a,r3
+0D68: 54 0F                 anl a,#0x0F
+0D6A: 70 04                 jnz sh_r                ; Mackie LEDs are on channe
+0D6C: EC                    mov a,r4
+0D6D: 02 1A D4              ljmp mcu_led
+0D70: 22           sh_r:    ret
                    
                    
-0852:                       .org 0x0852
+1AD4:                       .org 0x1AD4
                    ; block mcu_led
                    ; LED for Mackie note A, C = on
                    mcu_led:
-0852: FE                    mov r6,a
-0853: E4                    clr a
-0854: 33                    rlc a
-0855: FD                    mov r5,a
-0856: EE                    mov a,r6
-0857: 24 E0                 add a,#(256 - 0x20)
-0859: 40 32                 jc ml_tab
-085B: EE                    mov a,r6
-085C: 54 07                 anl a,#0x07
-085E: FC                    mov r4,a
-085F: 12 00 26              lcall bitmask
-0862: FA                    mov r2,a
-0863: EE                    mov a,r6
-0864: 54 18                 anl a,#0x18
-0866: 60 18                 jz ml_rec               ; 0x00-0x07 REC ARM -> REC 
-0868: B4 08 05              cjne a,#0x08,ml_m
-086B: 90 16 5F              mov dptr,#S_SOLO        ; 0x08-0x0F SOLO
-086E: 80 06                 sjmp ml_bits
-0870: B4 10 12     ml_m:    cjne a,#0x10,ml_sel
-0873: 90 16 5E              mov dptr,#S_MUTE        ; 0x10-0x17 MUTE
+1AD4: FE                    mov r6,a
+1AD5: E4                    clr a
+1AD6: 33                    rlc a
+1AD7: FD                    mov r5,a
+1AD8: EE                    mov a,r6
+1AD9: 24 E0                 add a,#(256 - 0x20)
+1ADB: 40 32                 jc ml_tab
+1ADD: EE                    mov a,r6
+1ADE: 54 07                 anl a,#0x07
+1AE0: FC                    mov r4,a
+1AE1: 12 00 26              lcall bitmask
+1AE4: FA                    mov r2,a
+1AE5: EE                    mov a,r6
+1AE6: 54 18                 anl a,#0x18
+1AE8: 60 18                 jz ml_rec               ; 0x00-0x07 REC ARM -> REC 
+1AEA: B4 08 05              cjne a,#0x08,ml_m
+1AED: 90 16 5F              mov dptr,#S_SOLO        ; 0x08-0x0F SOLO
+1AF0: 80 06                 sjmp ml_bits
+1AF2: B4 10 12     ml_m:    cjne a,#0x10,ml_sel
+1AF5: 90 16 5E              mov dptr,#S_MUTE        ; 0x10-0x17 MUTE
                    ml_bits:
-0876: E0                    movx a,@dptr
-0877: 4A                    orl a,r2
-0878: BD 00 01              cjne r5,#0,ml_b1
-087B: 6A                    xrl a,r2
-087C: F0           ml_b1:   movx @dptr,a
-087D: 02 0B 14              ljmp mute_row
-0880: EC           ml_rec:  mov a,r4
-0881: 24 08                 add a,#8
-0883: 80 01                 sjmp ml_set
-0885: EC           ml_sel:  mov a,r4                ; 0x18-0x1F SELECT -> SELEC
-0886: FE           ml_set:  mov r6,a
-0887: ED                    mov a,r5
-0888: 13                    rrc a
-0889: EE                    mov a,r6
-088A: 02 09 8A              ljmp set_led
-088D: 90 08 A1     ml_tab:  mov dptr,#ledtab
-0890: E4           ml_t1:   clr a
-0891: 93                    movc a,@a+dptr
-0892: B4 FF 01              cjne a,#0xFF,ml_t2
-0895: 22                    ret
-0896: A3           ml_t2:   inc dptr
-0897: 6E                    xrl a,r6
-0898: 60 03                 jz ml_t3
-089A: A3                    inc dptr
-089B: 80 F3                 sjmp ml_t1
-089D: E4           ml_t3:   clr a
-089E: 93                    movc a,@a+dptr
-089F: 80 E5                 sjmp ml_set
+1AF8: E0                    movx a,@dptr
+1AF9: 4A                    orl a,r2
+1AFA: BD 00 01              cjne r5,#0,ml_b1
+1AFD: 6A                    xrl a,r2
+1AFE: F0           ml_b1:   movx @dptr,a
+1AFF: 02 00 46              ljmp mute_row
+1B02: EC           ml_rec:  mov a,r4
+1B03: 24 08                 add a,#8
+1B05: 80 01                 sjmp ml_set
+1B07: EC           ml_sel:  mov a,r4                ; 0x18-0x1F SELECT -> SELEC
+1B08: FE           ml_set:  mov r6,a
+1B09: ED                    mov a,r5
+1B0A: 13                    rrc a
+1B0B: EE                    mov a,r6
+1B0C: 02 01 FB              ljmp set_led
+1B0F: 90 1B 23     ml_tab:  mov dptr,#ledtab
+1B12: E4           ml_t1:   clr a
+1B13: 93                    movc a,@a+dptr
+1B14: B4 FF 01              cjne a,#0xFF,ml_t2
+1B17: 22                    ret
+1B18: A3           ml_t2:   inc dptr
+1B19: 6E                    xrl a,r6
+1B1A: 60 03                 jz ml_t3
+1B1C: A3                    inc dptr
+1B1D: 80 F3                 sjmp ml_t1
+1B1F: E4           ml_t3:   clr a
+1B20: 93                    movc a,@a+dptr
+1B21: 80 E5                 sjmp ml_set
                    
                    ; (Mackie note, US-428 LED) pairs
-08A1: 5B 1C 5C 1D 
+1B23: 5B 1C 5C 1D 
       5E 1E 5F 1F 
                    ledtab:  .db 0x5B,28, 0x5C,29, 0x5E,30, 0x5F,31     ; REW FF
-08A9: 4A 27 4B 26 
+1B2B: 4A 27 4B 26 
       4D 25 4E 24 
                             .db 0x4A,39, 0x4B,38, 0x4D,37, 0x4E,36     ; READ W
-08B1: 46 22                 .db 0x46,34                                ; SHIFT 
-08B3: FF                    .db 0xFF
+1B33: 46 22                 .db 0x46,34                                ; SHIFT 
+1B35: FF                    .db 0xFF
                    
                    
-0B14:                       .org 0x0B14
+0046:                       .org 0x0046
                    ; block leds
                    ; MUTE row (LEDs 16-23) shows the DAW's mute or solo state; 
                    mute_row:
-0B14: 90 16 60              mov dptr,#S_FLAGS
-0B17: E0                    movx a,@dptr
-0B18: FF                    mov r7,a
-0B19: 90 16 5E              mov dptr,#S_MUTE
-0B1C: 30 E0 03              jnb acc.0,mr_1
-0B1F: 90 16 5F              mov dptr,#S_SOLO
-0B22: E0           mr_1:    movx a,@dptr
-0B23: 90 16 59              mov dptr,#(S_LED + 2)
-0B26: F0                    movx @dptr,a
-0B27: 74 02                 mov a,#2
-0B29: 12 09 AB              lcall led_out
-0B2C: 90 16 5A              mov dptr,#(S_LED + 3)
-0B2F: E0                    movx a,@dptr
-0B30: 54 FE                 anl a,#0xFE
-0B32: FE                    mov r6,a
-0B33: EF                    mov a,r7
-0B34: 54 01                 anl a,#0x01
-0B36: 4E                    orl a,r6
-0B37: F0                    movx @dptr,a
-0B38: 74 03                 mov a,#3
-0B3A: 02 09 AB              ljmp led_out
+0046: 90 16 60              mov dptr,#S_FLAGS
+0049: E0                    movx a,@dptr
+004A: FF                    mov r7,a
+004B: 90 16 5E              mov dptr,#S_MUTE
+004E: 30 E0 03              jnb acc.0,mr_1
+0051: 90 16 5F              mov dptr,#S_SOLO
+0054: E0           mr_1:    movx a,@dptr
+0055: FE                    mov r6,a
+0056: EF                    mov a,r7
+0057: 30 E1 0B              jnb acc.1,mr_2          ; INPUT MONITOR: LEDs 1-4 s
+005A: 90 16 68              mov dptr,#S_MMUTE
+005D: E0                    movx a,@dptr
+005E: 54 0F                 anl a,#0x0F
+0060: CE                    xch a,r6
+0061: 54 F0                 anl a,#0xF0
+0063: 4E                    orl a,r6
+0064: FE                    mov r6,a
+0065: EE           mr_2:    mov a,r6
+0066: 90 16 59              mov dptr,#(S_LED + 2)
+0069: F0                    movx @dptr,a
+006A: 74 02                 mov a,#2
+006C: 12 02 1C              lcall led_out
+006F: 90 16 5A              mov dptr,#(S_LED + 3)   ; LED 24 SOLO = bit 0, LED 
+0072: E0                    movx a,@dptr
+0073: 54 FC                 anl a,#0xFC
+0075: FE                    mov r6,a
+0076: EF                    mov a,r7
+0077: 54 03                 anl a,#0x03
+0079: 4E                    orl a,r6
+007A: F0                    movx @dptr,a
+007B: 74 03                 mov a,#3
+007D: 02 02 1C              ljmp led_out
                    
                    
-098A:                       .org 0x098A
+01FB:                       .org 0x01FB
                    ; block set_led
                    ; LED number A on/off (C)
                    set_led:
-098A: FE                    mov r6,a
-098B: E4                    clr a
-098C: 33                    rlc a
-098D: FD                    mov r5,a
-098E: EE                    mov a,r6
-098F: 54 07                 anl a,#0x07
-0991: 12 00 26              lcall bitmask
-0994: FC                    mov r4,a
-0995: EE                    mov a,r6
-0996: 03                    rr a
-0997: 03                    rr a
-0998: 03                    rr a
-0999: 54 1F                 anl a,#0x1F
-099B: FF                    mov r7,a
-099C: 24 57                 add a,#(S_LED & 0xFF)
-099E: F5 82                 mov dpl,a
-09A0: 75 83 16              mov dph,#(S_LED >> 8)
-09A3: E0                    movx a,@dptr
-09A4: 4C                    orl a,r4
-09A5: BD 00 01              cjne r5,#0,sl_1
-09A8: 6C                    xrl a,r4
-09A9: F0           sl_1:    movx @dptr,a
-09AA: EF                    mov a,r7
+01FB: FE                    mov r6,a
+01FC: E4                    clr a
+01FD: 33                    rlc a
+01FE: FD                    mov r5,a
+01FF: EE                    mov a,r6
+0200: 54 07                 anl a,#0x07
+0202: 12 00 26              lcall bitmask
+0205: FC                    mov r4,a
+0206: EE                    mov a,r6
+0207: 03                    rr a
+0208: 03                    rr a
+0209: 03                    rr a
+020A: 54 1F                 anl a,#0x1F
+020C: FF                    mov r7,a
+020D: 24 57                 add a,#(S_LED & 0xFF)
+020F: F5 82                 mov dpl,a
+0211: 75 83 16              mov dph,#(S_LED >> 8)
+0214: E0                    movx a,@dptr
+0215: 4C                    orl a,r4
+0216: BD 00 01              cjne r5,#0,sl_1
+0219: 6C                    xrl a,r4
+021A: F0           sl_1:    movx @dptr,a
+021B: EF                    mov a,r7
                             ; fall through
                    ; write LED latch byte A (0..6) to FPGA 0x2019+A, keeping th
                    ; own bit in 0x201D (var 0x43/0x3E, as the original EP4 hand
                    led_out:
-09AB: F8                    mov r0,a
-09AC: 24 57                 add a,#(S_LED & 0xFF)
-09AE: F5 82                 mov dpl,a
-09B0: 75 83 16              mov dph,#(S_LED >> 8)
-09B3: E0                    movx a,@dptr
-09B4: B8 04 06              cjne r0,#4,lo_1
-09B7: 54 F7                 anl a,#0xF7
-09B9: F5 43                 mov 0x43,a
-09BB: 45 3E                 orl a,0x3E
-09BD: C8           lo_1:    xch a,r0
-09BE: 24 19                 add a,#0x19
-09C0: C8                    xch a,r0
-09C1: C0 92                 push MPAGE
-09C3: 75 92 20              mov MPAGE,#0x20
-09C6: F2                    movx @r0,a
-09C7: D0 92                 pop MPAGE
-09C9: 22                    ret
+021C: F8                    mov r0,a
+021D: 24 57                 add a,#(S_LED & 0xFF)
+021F: F5 82                 mov dpl,a
+0221: 75 83 16              mov dph,#(S_LED >> 8)
+0224: E0                    movx a,@dptr
+0225: B8 04 06              cjne r0,#4,lo_1
+0228: 54 F7                 anl a,#0xF7
+022A: F5 43                 mov 0x43,a
+022C: 45 3E                 orl a,0x3E
+022E: C8           lo_1:    xch a,r0
+022F: 24 19                 add a,#0x19
+0231: C8                    xch a,r0
+0232: C0 92                 push MPAGE
+0234: 75 92 20              mov MPAGE,#0x20
+0237: F2                    movx @r0,a
+0238: D0 92                 pop MPAGE
+023A: 22                    ret
                    
                    
 0026:                       .org 0x0026
@@ -1701,81 +1758,164 @@
                    bm_t:    .db 0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80
                    
                    
-09FF:                       .org 0x09FF
+0928:                       .org 0x0928
+                   ; block monitor
+                   ; ==========================================================
+                   ; INPUT MONITOR (local, like Tascam's driver): faders 1-4 se
+                   ; zero-latency monitor level of inputs A-D (FPGA mixer chann
+                   ; sides), MUTE 1-4 mute them. Levels and mutes are kept when
+                   ; ==========================================================
+                   mon_toggle:
+0928: 90 16 60              mov dptr,#S_FLAGS
+092B: E0                    movx a,@dptr
+092C: 64 02                 xrl a,#0x02
+092E: F0                    movx @dptr,a
+092F: 20 E1 07              jb acc.1,mt_r           ; leaving: faders 1-4 must 
+0932: 90 16 62              mov dptr,#S_PICK
+0935: E0                    movx a,@dptr
+0936: 54 F0                 anl a,#0xF0
+0938: F0                    movx @dptr,a
+0939: 02 00 46     mt_r:    ljmp mute_row
+                   
+                   ; MUTE r4 (0-3) pressed in monitor mode
+                   mon_mute:
+093C: EC                    mov a,r4
+093D: FF                    mov r7,a
+093E: 12 00 26              lcall bitmask
+0941: FA                    mov r2,a
+0942: 90 16 68              mov dptr,#S_MMUTE
+0945: E0                    movx a,@dptr
+0946: 6A                    xrl a,r2
+0947: F0                    movx @dptr,a
+0948: 12 09 4E              lcall mon_apply
+094B: 02 00 46              ljmp mute_row
+                   
+                   ; set the monitor level of input r7 (0-3) from S_MLEV / S_MM
+                   mon_apply:
+094E: EF                    mov a,r7
+094F: 12 00 26              lcall bitmask
+0952: FA                    mov r2,a
+0953: 90 16 68              mov dptr,#S_MMUTE
+0956: E0                    movx a,@dptr
+0957: 5A                    anl a,r2
+0958: FE                    mov r6,a                ; non-zero: muted
+0959: EF                    mov a,r7
+095A: 24 64                 add a,#(S_MLEV & 0xFF)
+095C: F5 82                 mov dpl,a
+095E: 75 83 16              mov dph,#(S_MLEV >> 8)
+0961: E0                    movx a,@dptr
+0962: BE 00 02              cjne r6,#0,ma_m
+0965: 80 01                 sjmp ma_v
+0967: E4           ma_m:    clr a
+0968: 03           ma_v:    rr a                    ; level = fader * 0x40
+0969: 03                    rr a
+096A: FE                    mov r6,a
+096B: 54 3F                 anl a,#0x3F
+096D: FA                    mov r2,a
+096E: EE                    mov a,r6
+096F: 54 C0                 anl a,#0xC0
+0971: FB                    mov r3,a
+0972: EF                    mov a,r7
+0973: 23                    rl a
+0974: F9                    mov r1,a                ; slot = input*2 (L), +1 (R
+0975: C0 01                 push 0x01
+0977: C0 02                 push 0x02
+0979: C0 03                 push 0x03
+097B: 12 0C 9E              lcall vol_set
+097E: D0 03                 pop 0x03
+0980: D0 02                 pop 0x02
+0982: D0 01                 pop 0x01
+0984: 09                    inc r1
+0985: 02 0C 9E              ljmp vol_set
+                   
+                   
+1B36:                       .org 0x1B36
+                   ; block fadertab
+                   ; FPGA ADC index of faders 1-8 and MASTER (Tascam's table, m
+                   ; so the free space around it is one piece)
+                   fadertab:
+1B36: 03 00 01 02 
+      05 07 04 06 
+      08                    .db 0x03,0x00,0x01,0x02,0x05,0x07,0x04,0x06,0x08
+                   
+                   
+14C8:                       .org 0x14C8
                    ; block queue
                    ; queue a 3-byte MIDI message (r3 r4 r5) for cable 2; droppe
-09FF: 90 16 46     queue:   mov dptr,#S_RTAIL
-0A02: E0                    movx a,@dptr
-0A03: F5 F0                 mov b,a
-0A05: 90 16 45              mov dptr,#S_RHEAD
-0A08: E0                    movx a,@dptr
-0A09: F9                    mov r1,a
-0A0A: 04                    inc a
-0A0B: 54 0F                 anl a,#0x0F
-0A0D: B5 F0 01              cjne a,b,q_1
-0A10: 22                    ret
-0A11: F0           q_1:     movx @dptr,a
-0A12: E9                    mov a,r1
-0A13: 75 F0 03              mov b,#3
-0A16: A4                    mul ab
-0A17: 24 15                 add a,#(S_RING & 0xFF)
-0A19: F5 82                 mov dpl,a
-0A1B: 75 83 16              mov dph,#(S_RING >> 8)
-0A1E: EB                    mov a,r3
-0A1F: F0                    movx @dptr,a
-0A20: A3                    inc dptr
-0A21: EC                    mov a,r4
-0A22: F0                    movx @dptr,a
-0A23: A3                    inc dptr
-0A24: ED                    mov a,r5
-0A25: F0                    movx @dptr,a
-0A26: 22                    ret
+14C8: 90 16 46     queue:   mov dptr,#S_RTAIL
+14CB: E0                    movx a,@dptr
+14CC: F5 F0                 mov b,a
+14CE: 90 16 45              mov dptr,#S_RHEAD
+14D1: E0                    movx a,@dptr
+14D2: F9                    mov r1,a
+14D3: 04                    inc a
+14D4: 54 0F                 anl a,#0x0F
+14D6: B5 F0 01              cjne a,b,q_1
+14D9: 22                    ret
+14DA: F0           q_1:     movx @dptr,a
+14DB: E9                    mov a,r1
+14DC: 75 F0 03              mov b,#3
+14DF: A4                    mul ab
+14E0: 24 15                 add a,#(S_RING & 0xFF)
+14E2: F5 82                 mov dpl,a
+14E4: 75 83 16              mov dph,#(S_RING >> 8)
+14E7: EB                    mov a,r3
+14E8: F0                    movx @dptr,a
+14E9: A3                    inc dptr
+14EA: EC                    mov a,r4
+14EB: F0                    movx @dptr,a
+14EC: A3                    inc dptr
+14ED: ED                    mov a,r5
+14EE: F0                    movx @dptr,a
+14EF: 22                    ret
                    
                    
-0948:                       .org 0x0948
+0988:                       .org 0x0988
                    ; block drain
                    ; patch at 0x0518, inside Tascam's EP6 IN code with IN6BUF f
                    ; messages into the packet being built (IRAM 0x4B = bytes so
                    surf_drain:
-0948: 30 06 3B              jnb B_CLASS,sd_r
-094B: E5 4B        sd_l:    mov a,0x4B
-094D: 24 C3                 add a,#(256 - 61)       ; carry if > 60 bytes alrea
-094F: 40 35                 jc sd_r
-0951: 90 16 46              mov dptr,#S_RTAIL
-0954: E0                    movx a,@dptr
-0955: F9                    mov r1,a
-0956: 90 16 45              mov dptr,#S_RHEAD
-0959: E0                    movx a,@dptr
-095A: 69                    xrl a,r1
-095B: 60 29                 jz sd_r
-095D: E9                    mov a,r1
-095E: 04                    inc a
-095F: 54 0F                 anl a,#0x0F
-0961: 90 16 46              mov dptr,#S_RTAIL
-0964: F0                    movx @dptr,a
-0965: E9                    mov a,r1
-0966: 75 F0 03              mov b,#3
-0969: A4                    mul ab
-096A: 24 15                 add a,#(S_RING & 0xFF)
-096C: F5 82                 mov dpl,a
-096E: 75 83 16              mov dph,#(S_RING >> 8)
-0971: E0                    movx a,@dptr
-0972: FB                    mov r3,a
-0973: C4                    swap a
-0974: 54 0F                 anl a,#0x0F
-0976: FD                    mov r5,a                ; CIN = status >> 4
-0977: A3                    inc dptr
-0978: E0                    movx a,@dptr
-0979: F5 78                 mov 0x78,a
-097B: A3                    inc dptr
-097C: E0                    movx a,@dptr
-097D: F5 79                 mov 0x79,a
-097F: 7F 02                 mov r7,#2
-0981: 12 17 A7              lcall EMIT
-0984: 80 C5                 sjmp sd_l
-0986: E5 4B        sd_r:    mov a,0x4B              ; what the replaced instruc
-0988: D3                    setb c
-0989: 22                    ret
+0988: 30 06 40              jnb B_CLASS,sd_r
+098B: E5 4B        sd_l:    mov a,0x4B
+098D: 24 C3                 add a,#(256 - 61)       ; carry if > 60 bytes alrea
+098F: 40 3A                 jc sd_r
+0991: 90 16 46              mov dptr,#S_RTAIL
+0994: E0                    movx a,@dptr
+0995: F9                    mov r1,a
+0996: 90 16 45              mov dptr,#S_RHEAD
+0999: E0                    movx a,@dptr
+099A: 69                    xrl a,r1
+099B: 60 2E                 jz sd_r
+099D: E9                    mov a,r1
+099E: 04                    inc a
+099F: 54 0F                 anl a,#0x0F
+09A1: 90 16 46              mov dptr,#S_RTAIL
+09A4: F0                    movx @dptr,a
+09A5: E9                    mov a,r1
+09A6: 75 F0 03              mov b,#3
+09A9: A4                    mul ab
+09AA: 24 15                 add a,#(S_RING & 0xFF)
+09AC: F5 82                 mov dpl,a
+09AE: 75 83 16              mov dph,#(S_RING >> 8)
+09B1: E0                    movx a,@dptr
+09B2: FB                    mov r3,a
+09B3: C4                    swap a
+09B4: 54 0F                 anl a,#0x0F
+09B6: FD                    mov r5,a                ; CIN = status >> 4
+09B7: A3                    inc dptr
+09B8: E0                    movx a,@dptr
+09B9: F5 78                 mov 0x78,a
+09BB: A3                    inc dptr
+09BC: E0                    movx a,@dptr
+09BD: F5 79                 mov 0x79,a
+09BF: 7F 02                 mov r7,#2               ; Mackie on cable 2; channe
+09C1: BB BF 02              cjne r3,#0xBF,sd_e
+09C4: 7F 03                 mov r7,#3
+09C6: 12 17 A7     sd_e:    lcall EMIT
+09C9: 80 C0                 sjmp sd_l
+09CB: E5 4B        sd_r:    mov a,0x4B              ; what the replaced instruc
+09CD: D3                    setb c
+09CE: 22                    ret
                    
                    
                    ; ==========================================================
@@ -1784,18 +1924,18 @@
 00EA:                       .org 0x00EA
 00EA: 02 02 73              ljmp 0x0273             ; skip the EP4 host-command
 0381:                       .org 0x0381
-0381: 12 19 75              lcall in4_gate
+0381: 12 13 80              lcall in4_gate
 0384: 50 05                 jnc 0x038B
 0386: 02 04 CB              ljmp 0x04CB
 0389: 00                    nop
 038A: 00                    nop
 0497:                       .org 0x0497
-0497: 12 19 81              lcall in4_commit
+0497: 12 13 8C              lcall in4_commit
 049A: 00                    nop
 049B: 00                    nop
 049C: 00                    nop
 0A70:                       .org 0x0A70
-0A70: 12 07 DE              lcall sof_hook
+0A70: 12 00 ED              lcall sof_hook
 0A73: 00                    nop
 0A74: 00                    nop
 0A75: 00                    nop
@@ -1804,20 +1944,38 @@
 0A78: 00                    nop
 0A79: 00                    nop
 0A7A: 00                    nop
+0080:                       .org 0x0080
+                            ; TD_Poll's first act: copy the 9-byte fader index 
+                            ; IRAM 0x5D with Keil's generic memcpy. Do it inlin
+                            ; 0x0E69) is then unused and its space reused.
+0080: 78 5D                 mov r0,#0x5D
+0082: 90 1B 36              mov dptr,#fadertab
+0085: 7F 09                 mov r7,#9
+0087: E4           fcpy:    clr a
+0088: 93                    movc a,@a+dptr
+0089: F6                    mov @r0,a
+008A: 08                    inc r0
+008B: A3                    inc dptr
+008C: DF F9                 djnz r7,fcpy
+008E: 00                    nop
+008F: 00                    nop
+0090: 00                    nop
+0091: 00                    nop
+0092: 00                    nop
 141F:                       .org 0x141F
 141F: 12 12 CD              lcall setup             ; main loop's SetupCommand 
 1441:                       .org 0x1441
-1441: 12 00 46              lcall my_poll
+1441: 12 0A 15              lcall my_poll
 04EE:                       .org 0x04EE
-04EE: 12 05 30              lcall midi_in           ; Tascam's MIDI IN packer -
+04EE: 12 06 C7              lcall midi_in           ; Tascam's MIDI IN packer -
 0510:                       .org 0x0510
-0510: 12 05 30              lcall midi_in
+0510: 12 06 C7              lcall midi_in
 1268:                       .org 0x1268
-1268: 12 19 F8              lcall cab2_hook         ; USB-MIDI OUT cable 2 -> s
+1268: 12 19 88              lcall cab2_hook         ; USB-MIDI OUT cable 2 -> s
 126B: 50 35                 jnc 0x12A2
 126D: 00                    nop
 0518:                       .org 0x0518
-0518: 12 09 48              lcall surf_drain        ; surface MIDI -> EP6 IN
+0518: 12 09 88              lcall surf_drain        ; surface MIDI -> EP6 IN
 0A97:                       .org 0x0A97
 0A97: 80 30                 sjmp 0x0AC9             ; 16-bit capture paths are 
 0B12:                       .org 0x0B12             ; make that explicit, their

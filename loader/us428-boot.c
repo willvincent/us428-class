@@ -15,6 +15,10 @@
  */
 #include "usb_boot.h"
 #include "platform.h"
+#include "hwtest.h"
+
+#include <signal.h>
+#include <errno.h>
 
 #include <getopt.h>
 #include <stdlib.h>
@@ -36,6 +40,68 @@
 #define VREQ_CLASS  0xC1
 
 static const char *g_dir = US428_FIRMWARE_DIR;
+static int g_diag;
+
+/* while --hwtest runs, the launchd-started instance must leave the unit alone */
+#define HOLD_PATH "/tmp/us428-boot.hold"
+
+static int hold_active(void)
+{
+    FILE *f = fopen(HOLD_PATH, "r");
+    if (!f) return 0;
+    int pid = 0;
+    int ok = fscanf(f, "%d", &pid) == 1;
+    fclose(f);
+    return ok && pid > 0 && (kill(pid, 0) == 0 || errno == EPERM);
+}
+
+/* -d: describe a device in detail */
+static void diag_device(libusb_device *dev, const char *when)
+{
+    if (!g_diag) return;
+    struct libusb_device_descriptor dd;
+    if (libusb_get_device_descriptor(dev, &dd)) return;
+    printf("--- %s: %04x:%04x bcdDevice %x.%02x class %02x, bus %d port %d, %s speed\n", when,
+           dd.idVendor, dd.idProduct, dd.bcdDevice >> 8, dd.bcdDevice & 0xFF, dd.bDeviceClass,
+           libusb_get_bus_number(dev), libusb_get_port_number(dev),
+           libusb_get_device_speed(dev) == LIBUSB_SPEED_FULL ? "full" : "other");
+    libusb_device_handle *h;
+    if (libusb_open(dev, &h) == 0) {
+        unsigned char s[128];
+        if (dd.iProduct && libusb_get_string_descriptor_ascii(h, dd.iProduct, s, sizeof s) > 0)
+            printf("    product \"%s\"\n", s);
+        if (dd.idProduct == US428_PID_WARM && (dd.bcdDevice == 0x0101 || dd.bcdDevice == 0x0201)) {
+            uint8_t st[4];
+            if (libusb_control_transfer(h, 0xC0, 0xC0, 0, 0, st, 4, 1000) == 4)
+                printf("    firmware v%u: class mode %s, FPGA %s, rate code 0x%02x (%s)\n", st[2],
+                       st[0] ? "on" : "off", st[1] ? "loaded" : "not loaded", st[3],
+                       st[3] == 0x08 ? "44.1 kHz" : st[3] == 0x09 ? "48 kHz" : "not set");
+        }
+        libusb_close(h);
+    } else {
+        printf("    (can't open it for strings; normal once macOS's drivers own it)\n");
+    }
+    struct libusb_config_descriptor *cfg;
+    if (libusb_get_active_config_descriptor(dev, &cfg) == 0 ||
+        libusb_get_config_descriptor(dev, 0, &cfg) == 0) {
+        printf("    configuration: %d interface(s), %d bytes\n", cfg->bNumInterfaces, cfg->wTotalLength);
+        static const char *cls[] = { [1] = "audio" };
+        for (int i = 0; i < cfg->bNumInterfaces; i++)
+            for (int a = 0; a < cfg->interface[i].num_altsetting; a++) {
+                const struct libusb_interface_descriptor *id = &cfg->interface[i].altsetting[a];
+                printf("      if %d alt %d: class %02x/%02x %s", id->bInterfaceNumber, id->bAlternateSetting,
+                       id->bInterfaceClass, id->bInterfaceSubClass,
+                       id->bInterfaceClass == 1 ? (id->bInterfaceSubClass == 1 ? "audio control" :
+                       id->bInterfaceSubClass == 2 ? "audio stream" : "MIDI") : id->bInterfaceClass == 0xFF ? "vendor" : "");
+                for (int e = 0; e < id->bNumEndpoints; e++)
+                    printf(" ep%02x/%d", id->endpoint[e].bEndpointAddress, id->endpoint[e].wMaxPacketSize);
+                printf("\n");
+            }
+        (void)cls;
+        libusb_free_config_descriptor(cfg);
+    }
+    fflush(stdout);
+}
 
 typedef enum { ST_NONE, ST_COLD, ST_BOOT, ST_CLASS, ST_FOREIGN } state_t;
 
@@ -137,6 +203,7 @@ static int run(libusb_context *ctx, int wait_s)
             last = st;
         }
         int r = 0;
+        if (st != ST_NONE) diag_device(dev, "found");
         switch (st) {
         case ST_CLASS:
             libusb_unref_device(dev);
@@ -169,17 +236,28 @@ static int run(libusb_context *ctx, int wait_s)
 
 int main(int argc, char **argv)
 {
-    int wait_s = 20, c;
-    while ((c = getopt(argc, argv, "f:w:vq")) != -1) {
+    int wait_s = 20, c, hwtest = 0, test_s = 120;
+    while ((c = getopt(argc, argv, "f:w:vqdTs:")) != -1) {
         switch (c) {
         case 'f': g_dir = optarg; break;
         case 'w': wait_s = atoi(optarg); break;
         case 'v': g_verbose++; break;
         case 'q': g_verbose = 0; break;
+        case 'd': g_diag = 1; g_verbose++; break;
+        case 'T': hwtest = 1; break;
+        case 's': test_s = atoi(optarg); break;
         default:
-            fprintf(stderr, "usage: us428-boot [-f firmware-dir] [-w seconds] [-v]\n");
+            fprintf(stderr,
+                "usage: us428-boot [-f firmware-dir] [-w seconds] [-v] [-d]\n"
+                "       us428-boot -T [-s seconds] [-f firmware-dir]\n"
+                "  -d  diagnostics: describe the unit at every step\n"
+                "  -T  hardware test with Tascam's original firmware (surface, LEDs, audio clock)\n");
             return 1;
         }
+    }
+    if (!hwtest && hold_active()) {
+        LOGI("hardware test in progress: leaving the US-428 alone");
+        return 0;
     }
 #ifdef __APPLE__
     /* when started by launchd for a USB match, take the event so launchd
@@ -190,6 +268,14 @@ int main(int argc, char **argv)
 #endif
     libusb_context *ctx;
     if (libusb_init(&ctx)) { LOGE("libusb_init failed"); return 1; }
+    if (hwtest) {
+        FILE *f = fopen(HOLD_PATH, "w");
+        if (f) { fprintf(f, "%d\n", (int)getpid()); fclose(f); }
+        int r = us428_hwtest(ctx, g_dir, test_s);
+        unlink(HOLD_PATH);
+        libusb_exit(ctx);
+        return r;
+    }
     int r = run(ctx, wait_s);
     libusb_exit(ctx);
     return r;

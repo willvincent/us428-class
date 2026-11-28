@@ -55,7 +55,7 @@ def main():
     cfg = d.get_descriptor(2, length=255)
     check(cfg == bytes(gen_desc.BLOBS['cfg_boot']), 'full boot config descriptor')
     st = d.setup(0xC0, 0xC0, 0, 0, 4)
-    check(st == bytes([0, 0, 2, 0]), 'vendor status before FPGA: %s' % st.hex())
+    check(st == bytes([0, 0, 3, 0]), 'vendor status before FPGA: %s' % st.hex())
     try:
         d.setup(0x40, 0xC1); check(False, 'switch refused before FPGA load')
     except USStall:
@@ -78,7 +78,7 @@ def main():
     check(bytes(d.bitstream) == fpga[1:] + b'' or bytes(d.bitstream) == fpga,
           'bitstream reached the FPGA pins intact (%d bytes)' % len(d.bitstream))
     st = d.setup(0xC0, 0xC0, 0, 0, 4)
-    check(st[:3] == bytes([0, 1, 2]), 'vendor status after FPGA: %s' % st.hex())
+    check(st[:3] == bytes([0, 1, 3]), 'vendor status after FPGA: %s' % st.hex())
 
     print('== switch to class mode')
     before = d.discon_events
@@ -102,8 +102,9 @@ def main():
     eps = [x for x in descs if x[1] == 5]
     check(sorted(x[2] for x in eps) == sorted([0x0A, 0x89, 0x88, 0x8A, 0x06, 0x86]), 'endpoints')
     ms_ep = [x for x in descs if x[1] == 0x25 and x[2] == 1 and len(x) >= 4 and x[0] == 4 + x[3]]
-    check([x[3] for x in ms_ep] == [3, 3], 'MIDI endpoints carry 3 cables (A, B, surface)')
+    check([x[3] for x in ms_ep] == [4, 4], "MIDI endpoints carry 4 cables (A, B, surface, knobs)")
     check(d.get_descriptor(3, 5)[2:].decode('utf-16-le') == 'Control Surface', 'surface port name')
+    check(d.get_descriptor(3, 6)[2:].decode('utf-16-le') == 'Knobs', 'knobs port name')
     s = d.get_descriptor(3, 2)
     check(s[2:].decode('utf-16-le') == 'US-428', 'product string "%s"' % s[2:].decode('utf-16-le'))
     check(d.get_descriptor(3, 0) == b'\x04\x03\x09\x04', 'language id string')
@@ -156,7 +157,7 @@ def main():
     check(abs(fbs[0] - 48.0) < 0.001, 'nominal feedback before the first window (48.0)')
 
     print('== master fader -> output level')
-    idx = d.cpu.mem[0x19EF + 8]
+    idx = d.cpu.iram[0x5D + 8]
     d.fader_adc[0x2100 + idx] = 0x80
     d.run_ms(30)
     m = d.cpu.mem

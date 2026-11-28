@@ -30,6 +30,11 @@ def poll(d, ms=6):
     d.run_ms(ms)
     return surface(d)
 
+def poll_all(d, ms=6):
+    """surface and knobs packets (cables 2 and 3)"""
+    d.run_ms(ms)
+    return [bytes(p) for p in d.midi_in_packets() if p[0] >> 4 in (2, 3)]
+
 def feed_uart(d, uart, data):
     for b in data:
         d.uart_rx[uart].append(b)
@@ -134,7 +139,7 @@ def test_surface():
     check(p == [bytes([0x29, 0x90, 0x5E, 0x00])], 'PLAY released -> velocity 0')
 
     for bid, note, name in ((72, 0x5F, 'RECORD'), (74, 0x5D, 'STOP'), (76, 0x5B, 'REW'), (75, 0x5C, 'FFWD'),
-                            (81, 0x2E, 'BANK<'), (82, 0x2F, 'BANK>'), (127, 0x38, 'F3'), (90, 0x4A, 'HIGH->READ')):
+                            (81, 0x2E, 'BANK<'), (82, 0x2F, 'BANK>'), (127, 0x56, 'F3->CYCLE'), (120, 0x59, 'AUX1->CLICK'), (90, 0x4A, 'HIGH->READ')):
         d.press(bid); p = poll(d); d.press(bid, False); poll(d)
         check(p == [bytes([0x29, 0x90, note, 0x7F])], '%s -> note 0x%02X' % (name, note))
 
@@ -157,7 +162,7 @@ def test_surface():
     check(not d.led_state().get(3, 0) & 0x01, 'SOLO again: back to mute mode, LED off')
 
     print('== faders')
-    idx = [d.cpu.mem[0x19EF + i] for i in range(9)]
+    idx = [d.cpu.iram[0x5D + i] for i in range(9)]
     d.fader_adc[0x2100 + idx[2]] = 0x80; p = poll(d, 10)
     check(p == [bytes([0x2E, 0xE2, 0x20, 0x40])], 'fader 3 to 0x80 -> pitch bend ch 3 = %s' % [x.hex() for x in p])
     d.fader_adc[0x2100 + idx[2]] = 0xFF; p = poll(d, 10)
@@ -198,6 +203,45 @@ def test_surface():
     d.press(101); poll(d); d.press(101, False); poll(d)    # select track 6
     m[0x1A03] = (m[0x1A03] + 1) & 0xFF; p = poll(d)
     check(p == [bytes([0x2B, 0xB0, 0x15, 0x01])], 'PAN knob -> V-pot of selected track 6 (CC 0x15)')
+
+    print('== EQ knobs -> "Knobs" port (cable 3), CC 16-18 on channel 16')
+    m[0x1A00] = (m[0x1A00] + 2) & 0xFF; p = poll_all(d)
+    check(p == [bytes([0x3B, 0xBF, 0x10, 0x02])], 'EQ GAIN +2 -> knobs CC 16 = 0x02: %s' % [x.hex() for x in p])
+    m[0x1A01] = (m[0x1A01] + 5) & 0xFF; p = poll_all(d)
+    check(p == [bytes([0x3B, 0xBF, 0x11, 0x05])], 'EQ FREQ +5 -> knobs CC 17 = 0x05')
+    m[0x1A02] = (m[0x1A02] - 1) & 0xFF; p = poll_all(d)
+    check(p == [bytes([0x3B, 0xBF, 0x12, 0x41])], 'EQ Q -1 -> knobs CC 18 = 0x41')
+    m[0x1A00] = (m[0x1A00] + 1) & 0xFF; m[0x1A04] = (m[0x1A04] + 1) & 0xFF; p = poll_all(d)
+    check(sorted(p) == sorted([bytes([0x3B, 0xBF, 0x10, 0x01]), bytes([0x2B, 0xB0, 0x3C, 0x01])]),
+          'knob and jog together: each on its own port')
+
+    print('== INPUT MONITOR (local zero-latency monitoring of inputs A-D)')
+    def tgt(slot): return m[0x1A36 + 2 * slot] << 8 | m[0x1A37 + 2 * slot]
+    d.press(80); p = poll(d); d.press(80, False); poll(d)
+    check(p == [], 'INPUT MONITOR toggles locally, sends nothing')
+    check(d.led_state().get(3, 0) & 0x02, 'INPUT MONITOR LED on (LED 25)')
+    d.fader_adc[0x2100 + idx[0]] = 0x40; p = poll(d, 10)
+    check(p == [], 'fader 1 in monitor mode: not sent to the DAW')
+    check([tgt(0), tgt(1)] == [0x1000, 0x1000], 'fader 1 -> input A monitor level L/R = fader*64 (%s)' % [hex(tgt(0)), hex(tgt(1))])
+    d.fader_adc[0x2100 + idx[1]] = 0x80; p = poll(d, 10)
+    check(p == [] and [tgt(2), tgt(3)] == [0x2000, 0x2000], 'fader 2 -> input B monitor level')
+    for v in range(0x10, 0x100, 0x10): d.fader_adc[0x2100 + idx[3]] = v; poll(d, 3)
+    d.fader_adc[0x2100 + idx[3]] = 0xFF; poll(d, 10)
+    check([tgt(6), tgt(7)] == [0x3FC0, 0x3FC0], 'fader 4 at top -> input D full (%s, fader %02x)' % ([hex(tgt(6)), hex(tgt(7))], m[0x1600 + 3]))
+    d.fader_adc[0x2100 + idx[4]] = 0x10; p = poll(d, 10)
+    check(len(p) == 1 and p[0][:2] == bytes([0x2E, 0xE4]), 'fader 5 still goes to the DAW (pitch bend ch 5)')
+    d.press(105); p = poll(d); d.press(105, False); poll(d)
+    check(p == [] and [tgt(2), tgt(3)] == [0, 0], 'MUTE 2 in monitor mode mutes input B, sends nothing')
+    check(d.led_state().get(2, 0) & 0x0F == 0x02, 'MUTE row LEDs 1-4 show monitor mutes (%s)' % d.led_state().get(2))
+    d.press(105); poll(d); d.press(105, False); poll(d)
+    check([tgt(2), tgt(3)] == [0x2000, 0x2000] and not d.led_state().get(2, 0) & 0x02, 'MUTE 2 again: level restored')
+    d.press(108); p = poll(d); d.press(108, False); poll(d)
+    check(p == [bytes([0x29, 0x90, 0x14, 0x7F])], 'MUTE 5 in monitor mode is still Mackie MUTE 5')
+    d.press(80); p = poll(d); d.press(80, False); poll(d)
+    check(p == [] and not d.led_state().get(3, 0) & 0x02, 'INPUT MONITOR again: back to DAW mode, LED off')
+    d.fader_adc[0x2100 + idx[0]] = 0x30; p = poll(d, 10)
+    check(p == [], 'fader 1 back in DAW mode waits for pick-up (no volume jump)')
+    check([tgt(0), tgt(1)] == [0x1000, 0x1000], 'monitor level kept after leaving monitor mode')
 
     print('== Mackie Control from the DAW -> LEDs')
     d.fpga_writes.clear()
@@ -260,7 +304,7 @@ def sysex_packets(msg, cable=2):
 def test_reaper_session():
     print('== replay of a Reaper Mackie Control session (csurf_mcu.cpp behaviour)')
     d = class_mode()
-    idx = [d.cpu.mem[0x19EF + i] for i in range(9)]
+    idx = [d.cpu.iram[0x5D + i] for i in range(9)]
     for i in range(8): d.fader_adc[0x2100 + idx[i]] = 0x40
     d.run_ms(400); surface(d)
     W = lambda st, a, b: [0x20 | st >> 4, st, a, b]

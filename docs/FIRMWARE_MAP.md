@@ -101,17 +101,18 @@ GET/SET_CONFIGURATION (var 0x45), GET/SET_INTERFACE (var 0x28 = alt; alt 1 sets
   helpers 0x1758–0x17A6, 0x17F4–0x1834, 0x1975–0x198F, 0x19D3–0x19EE, 0x19F8–0x19FF
   (only reachable from SetupCommand).
 
-## What us428-class changes (v2)
+## What us428-class changes (firmware v3)
 
 Patch sites (build.py checks the original bytes before patching):
 
 | Addr | Was | Now |
 |---|---|---|
+| 0x0080 | TD_Poll: fader table copy via Keil's generic memcpy | inline 9-byte copy from `fadertab` (the table moved out of 0x19EF) |
 | 0x00EA | EP4 host-command parser | `ljmp 0x0273`: bypassed, its 390 bytes reused |
 | 0x0381 | "IN4 busy?" | `in4_gate`: in class mode always scan the surface |
 | 0x0497 | `IN4BC = 21` | `in4_commit`: class mode → `surf_scan` (Mackie Control) |
 | 0x04EE, 0x0510 | `lcall 0x07F5` MIDI IN packer | `lcall midi_in`: compact rewrite, same IRAM state bytes |
-| 0x0518 | start of the IN6BC commit | `surf_drain`: queued surface messages → EP6 IN (cable 2) |
+| 0x0518 | start of the IN6BC commit | `surf_drain`: queued surface messages → EP6 IN (cable 2 Mackie, cable 3 knobs) |
 | 0x0A70 | SOF frame-count read | `sof_hook`: same, plus feedback EP 0x89 and a 16 ms tick |
 | 0x0A97, 0x0B12, 0x0BB9 | 16-bit tests | unconditional jumps; the 16-bit paths' space is reused |
 | 0x1268 | cable ≥ 2 test in the EP6 OUT loop | `cab2_hook`: cable 2 → `surf_host` (LEDs, fader positions) |
@@ -120,6 +121,15 @@ Patch sites (build.py checks the original bytes before patching):
 
 Removed, with their space reused: old SetupCommand, descriptors, FindConfig/FindString,
 the Keil MIDI packer (0x07F5–0x0A4B, 0x1447–0x14EF, 0x1909–0x192E), the Keil generic
-pointer helpers only it used (0x0C9E–0x0D05, 0x0D3C–0x0D73), and the 16-bit ISO paths.
+pointer helpers only it used (0x0C9E–0x0D05, 0x0D3C–0x0D73), Keil's generic memcpy
+(0x0D85–0x0E69, only called from 0x0090), the fader index table (0x19EF, now
+`fadertab`), and the 16-bit ISO paths.
 After start-up, the Keil init table's RAM (0x15FA–0x1675) holds the surface state
-(0x1600–0x1663).
+(0x1600–0x1668, including the INPUT MONITOR levels and mutes at 0x1664–0x1668).
+
+The new code is in relocatable blocks (`;@BLOCK` in patch.asm). build.py tries
+many block orders and keeps the one that leaves the largest single free hole, so
+nothing needs splitting by hand. Build v3: 77 bytes free, 48 of them in one piece.
+
+Mixer: slot = channel×2 + side, level = fader×0x40 (as us428control does).
+Channels 0–3 are inputs A–D (INPUT MONITOR), channel 4 is the output (MASTER).

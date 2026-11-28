@@ -22,7 +22,7 @@
 ;   0x0A70  SOF frame-count read -> sof_hook (+ feedback endpoint)
 ;   0x1441  main loop's TD_Poll call -> my_poll
 
-.equ FW_VERSION, 0x02
+.equ FW_VERSION, 0x03
 
 ; EZ-USB registers
 .equ SETUPDAT, 0x7FE8
@@ -81,11 +81,13 @@
 .equ S_LED,    0x1657    ; 7: LED latches (FPGA 0x2019..0x201F)
 .equ S_MUTE,   0x165E    ; DAW mute state, bit per channel
 .equ S_SOLO,   0x165F    ; DAW solo state
-.equ S_FLAGS,  0x1660    ; bit0: MUTE row shows solo; bit7: S_PREV valid
+.equ S_FLAGS,  0x1660    ; bit0: MUTE row shows solo; bit1: INPUT MONITOR mode; bit7: S_PREV valid
 .equ S_SEL,    0x1661    ; last SELECT pressed (0-7): PAN knob target
 .equ S_PICK,   0x1662    ; bit per fader: fader has "picked up" the DAW value
 .equ S_TICK,   0x1663    ; +1 every 16 ms (sof_hook)
-.equ S_END,    0x1664
+.equ S_MLEV,   0x1664    ; 4: INPUT MONITOR level for inputs A-D (fader value)
+.equ S_MMUTE,  0x1668    ; INPUT MONITOR mutes, bit per input
+.equ S_END,    0x1669
 
 ; new XDATA variables in the free 0x1AC2..0x1AD3 area
 .equ X_ALT,    0x1AC2    ; 6 bytes: alt setting per interface
@@ -403,7 +405,7 @@ v1:	cjne a,#0xC1,v_st
 v_st:	ljmp stall
 
 ;@BLOCK descriptors
-;@DESC dev_boot cfg_boot dev_class str0 str1 str2 str3 str4 str5
+;@DESC dev_boot cfg_boot dev_class str0 str1 str2 str3 str4 str5 str6
 ;@STRTAB
 
 ;@BLOCK cfg_class
@@ -974,6 +976,7 @@ ss_bs:	mov a,r5
 	cjne r4,#8,ss_bb
 ss_bn:	inc r7
 	cjne r7,#16,ss_b
+	mov r3,#0xB0
 	mov r4,#0x3C            ; jog wheel
 	mov r7,#20
 	lcall wheel
@@ -982,6 +985,16 @@ ss_bn:	inc r7
 	add a,#0x10
 	mov r4,a
 	mov r7,#19
+	lcall wheel
+	mov r3,#0xBF            ; EQ GAIN/FREQ/Q -> CC 16/17/18 ch 16 on the Knobs port
+	mov r4,#16
+	mov r7,#16
+	lcall wheel
+	mov r4,#17
+	mov r7,#17
+	lcall wheel
+	mov r4,#18
+	mov r7,#18
 	lcall wheel
 ss_copy:
 	push MPAGE
@@ -998,7 +1011,7 @@ sc_1:	movx a,@r0
 	ret
 
 ;@BLOCK wheel
-; relative encoder: byte r7 of the report, CC number r4.
+; relative encoder: byte r7 of the report, status r3 (kept), CC number r4.
 ; Mackie encoding: 0x01..0x3F clockwise, 0x41..0x7F anticlockwise
 wheel:	lcall getno
 	mov a,r6
@@ -1017,7 +1030,6 @@ wh_2:	jc wh_3
 	mov a,#63
 wh_3:	orl a,#0x40
 wh_ok:	mov r5,a
-	mov r3,#0xB0
 	ljmp queue
 wh_r:	ret
 
@@ -1041,7 +1053,20 @@ getno:	mov dpl,r7
 ; hasn't yet reached the DAW's current value (after a bank change, say):
 ; then it stays silent until it crosses that value, so levels never jump.
 fader_moved:
-	mov dptr,#S_TICK
+	mov dptr,#S_FLAGS       ; INPUT MONITOR mode: faders 1-4 are monitor levels
+	movx a,@dptr
+	jnb acc.1,fm_daw
+	mov a,r7
+	add a,#(256 - 4)
+	jc fm_daw
+	mov a,r7
+	add a,#(S_MLEV & 0xFF)
+	mov dpl,a
+	mov dph,#(S_MLEV >> 8)
+	mov a,r6
+	movx @dptr,a
+	ljmp mon_apply
+fm_daw:	mov dptr,#S_TICK
 	movx a,@dptr
 	mov r4,a
 	mov a,r7
@@ -1171,7 +1196,11 @@ button:	mov r6,a
 	xrl a,#0x01
 	movx @dptr,a
 	ljmp mute_row
-bt_1:	cjne a,#78,bt_2         ; REC: modifier for SELECT, not sent
+bt_1:	cjne a,#80,bt_1b        ; INPUT MONITOR: local mode
+	mov a,r5
+	jz bt_r
+	ljmp mon_toggle
+bt_1b:	cjne a,#78,bt_2         ; REC: modifier for SELECT, not sent
 bt_r:	ret
 bt_2:	add a,#(256 - 96)       ; SELECT 96..103, MUTE 104..111
 	jnc bt_tab
@@ -1197,7 +1226,13 @@ bt_arm:	mov a,r4                ; REC ARM
 bt_mute:
 	mov dptr,#S_FLAGS
 	movx a,@dptr
-	jb acc.0,bt_solo
+	jnb acc.1,bt_m2         ; INPUT MONITOR mode: MUTE 1-4 mute the monitor inputs
+	cjne r4,#4,bt_m1
+bt_m1:	jnc bt_m2
+	mov a,r5
+	jz bt_r
+	ljmp mon_mute
+bt_m2:	jb acc.0,bt_solo
 	mov a,r4
 	add a,#0x10             ; MUTE
 	sjmp bt_note
@@ -1228,7 +1263,7 @@ btntab:	.db 0x5F,0x5E,0x5D,0x5C,0x5B,0xFF,0xFF,0x46   ; 72 RECORD PLAY STOP FFWD
 	.db 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF   ; 96 SELECT 1-8 (computed)
 	.db 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF   ; 104 MUTE 1-8 (computed)
 	.db 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF   ; 112 (FPGA status bits)
-	.db 0x39,0x3A,0x3B,0x3C,0x3D,0x36,0x37,0x38   ; 120 AUX1-4->F4-F7 ASGN->F8 F1-F3
+	.db 0x59,0x65,0x64,0x36,0x37,0x50,0x51,0x56   ; 120 AUX1 CLICK, AUX2 SCRUB, AUX3 ZOOM, AUX4/ASGN F1/F2, F1 SAVE, F2 UNDO, F3 CYCLE
 
 ;@BLOCK host
 ; ===================================================================
@@ -1339,16 +1374,27 @@ mute_row:
 	jnb acc.0,mr_1
 	mov dptr,#S_SOLO
 mr_1:	movx a,@dptr
+	mov r6,a
+	mov a,r7
+	jnb acc.1,mr_2          ; INPUT MONITOR: LEDs 1-4 show the monitor mutes
+	mov dptr,#S_MMUTE
+	movx a,@dptr
+	anl a,#0x0F
+	xch a,r6
+	anl a,#0xF0
+	orl a,r6
+	mov r6,a
+mr_2:	mov a,r6
 	mov dptr,#(S_LED + 2)
 	movx @dptr,a
 	mov a,#2
 	lcall led_out
-	mov dptr,#(S_LED + 3)
+	mov dptr,#(S_LED + 3)   ; LED 24 SOLO = bit 0, LED 25 INPUT MONITOR = bit 1
 	movx a,@dptr
-	anl a,#0xFE
+	anl a,#0xFC
 	mov r6,a
 	mov a,r7
-	anl a,#0x01
+	anl a,#0x03
 	orl a,r6
 	movx @dptr,a
 	mov a,#3
@@ -1409,6 +1455,81 @@ bitmask:
 	movc a,@a+dptr
 	ret
 bm_t:	.db 0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80
+
+;@BLOCK monitor
+; ===================================================================
+; INPUT MONITOR (local, like Tascam's driver): faders 1-4 set the
+; zero-latency monitor level of inputs A-D (FPGA mixer channels 0-3, both
+; sides), MUTE 1-4 mute them. Levels and mutes are kept when you leave.
+; ===================================================================
+mon_toggle:
+	mov dptr,#S_FLAGS
+	movx a,@dptr
+	xrl a,#0x02
+	movx @dptr,a
+	jb acc.1,mt_r           ; leaving: faders 1-4 must pick up the DAW again
+	mov dptr,#S_PICK
+	movx a,@dptr
+	anl a,#0xF0
+	movx @dptr,a
+mt_r:	ljmp mute_row
+
+; MUTE r4 (0-3) pressed in monitor mode
+mon_mute:
+	mov a,r4
+	mov r7,a
+	lcall bitmask
+	mov r2,a
+	mov dptr,#S_MMUTE
+	movx a,@dptr
+	xrl a,r2
+	movx @dptr,a
+	lcall mon_apply
+	ljmp mute_row
+
+; set the monitor level of input r7 (0-3) from S_MLEV / S_MMUTE
+mon_apply:
+	mov a,r7
+	lcall bitmask
+	mov r2,a
+	mov dptr,#S_MMUTE
+	movx a,@dptr
+	anl a,r2
+	mov r6,a                ; non-zero: muted
+	mov a,r7
+	add a,#(S_MLEV & 0xFF)
+	mov dpl,a
+	mov dph,#(S_MLEV >> 8)
+	movx a,@dptr
+	cjne r6,#0,ma_m
+	sjmp ma_v
+ma_m:	clr a
+ma_v:	rr a                    ; level = fader * 0x40
+	rr a
+	mov r6,a
+	anl a,#0x3F
+	mov r2,a
+	mov a,r6
+	anl a,#0xC0
+	mov r3,a
+	mov a,r7
+	rl a
+	mov r1,a                ; slot = input*2 (L), +1 (R)
+	push 0x01
+	push 0x02
+	push 0x03
+	lcall vol_set
+	pop 0x03
+	pop 0x02
+	pop 0x01
+	inc r1
+	ljmp vol_set
+
+;@BLOCK fadertab
+; FPGA ADC index of faders 1-8 and MASTER (Tascam's table, moved from 0x19EF
+; so the free space around it is one piece)
+fadertab:
+	.db 0x03,0x00,0x01,0x02,0x05,0x07,0x04,0x06,0x08
 
 ;@BLOCK queue
 ; queue a 3-byte MIDI message (r3 r4 r5) for cable 2; dropped if full
@@ -1476,8 +1597,10 @@ sd_l:	mov a,0x4B
 	inc dptr
 	movx a,@dptr
 	mov 0x79,a
-	mov r7,#2
-	lcall EMIT
+	mov r7,#2               ; Mackie on cable 2; channel-16 CCs are the knobs: cable 3
+	cjne r3,#0xBF,sd_e
+	mov r7,#3
+sd_e:	lcall EMIT
 	sjmp sd_l
 sd_r:	mov a,0x4B              ; what the replaced instructions did
 	setb c
@@ -1505,6 +1628,24 @@ sd_r:	mov a,0x4B              ; what the replaced instructions did
 	nop
 	nop
 	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	.org 0x0080
+	; TD_Poll's first act: copy the 9-byte fader index table (was code 0x19EF) to
+	; IRAM 0x5D with Keil's generic memcpy. Do it inline; the library (0x0D85..
+	; 0x0E69) is then unused and its space reused.
+	mov r0,#0x5D
+	mov dptr,#fadertab
+	mov r7,#9
+fcpy:	clr a
+	movc a,@a+dptr
+	mov @r0,a
+	inc r0
+	inc dptr
+	djnz r7,fcpy
 	nop
 	nop
 	nop
