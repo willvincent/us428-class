@@ -1,0 +1,26 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y as31
+      - name: rebuild firmware and check it matches the committed image
+        run: |
+          cp out/us428fw-class.ihx /tmp/committed.ihx
+          cd firmware && python3 build.py && cd ..
+          cmp out/us428fw-class.ihx /tmp/committed.ihx
+      - name: emulator tests
+        run: python3 sim/test_firmware.py && python3 sim/test_surface.py
+  loader-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install libusb pkg-config
+      - run: make
+      - run: plutil -lint launchd/com.github.us428.boot.plist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: us428-boot
+          path: build/

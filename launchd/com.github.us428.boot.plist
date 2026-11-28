@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.github.us428.boot</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Application Support/US428/us428-boot</string>
+	</array>
+	<!-- run once at load (unit already plugged in) and whenever the bare
+	     chip (1604:8000) appears, i.e. each time the US-428 is powered on -->
+	<key>RunAtLoad</key>
+	<true/>
+	<key>LaunchEvents</key>
+	<dict>
+		<key>com.apple.iokit.matching</key>
+		<dict>
+			<key>com.github.us428.unbooted</key>
+			<dict>
+				<key>IOProviderClass</key>
+				<string>IOUSBHostDevice</string>
+				<key>idVendor</key>
+				<integer>5636</integer>
+				<key>idProduct</key>
+				<integer>32768</integer>
+				<key>IOMatchLaunchStream</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
+	<key>StandardErrorPath</key>
+	<string>/Library/Logs/us428-boot.log</string>
+</dict>
+</plist>
